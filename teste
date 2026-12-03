@@ -1,31 +1,183 @@
 local Players = game:GetService("Players")
-local player = Players.LocalPlayer
-local char = player.Character
-local root = char and char:FindFirstChild("HumanoidRootPart")
+local CoreGui = game:GetService("CoreGui")
 
-if not root then
-	warn("Personagem não encontrado")
-	return
+local player = Players.LocalPlayer
+
+-- Remove UI anterior caso rode de novo
+local existingGui = (gethui and gethui():FindFirstChild("FishScannerHUD")) or CoreGui:FindFirstChild("FishScannerHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("FishScannerHUD")
+if existingGui then
+	existingGui:Destroy()
 end
 
-print("=== POSIÇÃO DO PERSONAGEM ===")
-print("Pos:", math.round(root.Position.X), math.round(root.Position.Y), math.round(root.Position.Z))
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "FishScannerHUD"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = (gethui and gethui()) or CoreGui
 
-print("\n=== OBJETOS PRÓXIMOS (até 60 studs) ===")
-for _, obj in ipairs(workspace:GetDescendants()) do
-	local pos
-	if obj:IsA("BasePart") then
-		pos = obj.Position
-	elseif obj:IsA("Model") then
-		pos = obj:GetPivot().Position
-	elseif obj:IsA("Attachment") then
-		pos = obj.WorldPosition
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 290, 0, 230)
+mainFrame.Position = UDim2.new(0.5, -145, 0.2, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+mainFrame.BackgroundTransparency = 0.25
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke", mainFrame)
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Transparency = 0.8
+stroke.Thickness = 1
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -40, 0, 28)
+titleLabel.Position = UDim2.new(0, 10, 0, 6)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Scanner de Pesca (Mobile)"
+titleLabel.TextColor3 = Color3.fromRGB(240, 244, 248)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 13
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = mainFrame
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 24, 0, 24)
+closeBtn.Position = UDim2.new(1, -30, 0, 8)
+closeBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.BackgroundTransparency = 0.88
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 15
+closeBtn.Parent = mainFrame
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+local posLabel = Instance.new("TextLabel")
+posLabel.Size = UDim2.new(1, -20, 0, 22)
+posLabel.Position = UDim2.new(0, 10, 0, 36)
+posLabel.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
+posLabel.BackgroundTransparency = 0.45
+posLabel.Text = "Sua Pos: --"
+posLabel.TextColor3 = Color3.fromRGB(150, 220, 255)
+posLabel.Font = Enum.Font.GothamMedium
+posLabel.TextSize = 11
+posLabel.Parent = mainFrame
+Instance.new("UICorner", posLabel).CornerRadius = UDim.new(0, 6)
+
+local scrollFrame = Instance.new("ScrollingFrame")
+scrollFrame.Size = UDim2.new(1, -20, 0, 118)
+scrollFrame.Position = UDim2.new(0, 10, 0, 64)
+scrollFrame.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
+scrollFrame.BackgroundTransparency = 0.5
+scrollFrame.BorderSizePixel = 0
+scrollFrame.ScrollBarThickness = 4
+scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+scrollFrame.Parent = mainFrame
+Instance.new("UICorner", scrollFrame).CornerRadius = UDim.new(0, 8)
+
+local listLayout = Instance.new("UIListLayout", scrollFrame)
+listLayout.Padding = UDim.new(0, 4)
+
+local resultText = Instance.new("TextLabel")
+resultText.Size = UDim2.new(1, -8, 0, 100)
+resultText.BackgroundTransparency = 1
+resultText.Text = "Toque em 'Escanear Aqui' no local de pesca."
+resultText.TextColor3 = Color3.fromRGB(205, 215, 230)
+resultText.Font = Enum.Font.Gotham
+resultText.TextSize = 10
+resultText.TextWrapped = true
+resultText.TextXAlignment = Enum.TextXAlignment.Left
+resultText.TextYAlignment = Enum.TextYAlignment.Top
+resultText.Parent = scrollFrame
+
+local scanBtn = Instance.new("TextButton")
+scanBtn.Size = UDim2.new(0.62, -12, 0, 32)
+scanBtn.Position = UDim2.new(0, 10, 1, -40)
+scanBtn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
+scanBtn.BackgroundTransparency = 0.15
+scanBtn.Text = "Escanear Aqui"
+scanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+scanBtn.Font = Enum.Font.GothamBold
+scanBtn.TextSize = 12
+scanBtn.Parent = mainFrame
+Instance.new("UICorner", scanBtn).CornerRadius = UDim.new(0, 8)
+
+local copyBtn = Instance.new("TextButton")
+copyBtn.Size = UDim2.new(0.38, -14, 0, 32)
+copyBtn.Position = UDim2.new(0.62, 4, 1, -40)
+copyBtn.BackgroundColor3 = Color3.fromRGB(65, 115, 205)
+copyBtn.BackgroundTransparency = 0.15
+copyBtn.Text = "Copiar"
+copyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+copyBtn.Font = Enum.Font.GothamBold
+copyBtn.TextSize = 12
+copyBtn.Parent = mainFrame
+Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 8)
+
+local lastReport = ""
+
+local function runScan()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then
+		posLabel.Text = "Personagem não encontrado"
+		return
 	end
 
-	if pos then
-		local dist = (pos - root.Position).Magnitude
-		if dist <= 60 then
-			print(string.format("%.1f studs | %s (%s) | Caminho: %s", dist, obj.Name, obj.ClassName, obj:GetFullName()))
+	local p = root.Position
+	posLabel.Text = string.format("Sua Pos: %d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z))
+
+	local hits = {}
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		local objPos
+		if obj:IsA("BasePart") then
+			objPos = obj.Position
+		elseif obj:IsA("Model") then
+			objPos = obj:GetPivot().Position
+		elseif obj:IsA("Attachment") then
+			objPos = obj.WorldPosition
+		end
+
+		if objPos then
+			local dist = (objPos - p).Magnitude
+			if dist <= 45 then
+				table.insert(hits, {
+					dist = dist,
+					line = string.format("%.1fsu | %s (%s)\n%s", dist, obj.Name, obj.ClassName, obj:GetFullName())
+				})
+			end
 		end
 	end
+
+	table.sort(hits, function(a, b) return a.dist < b.dist end)
+
+	local lines = { string.format("Pos: %d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z)) }
+	for i = 1, math.min(#hits, 12) do
+		table.insert(lines, hits[i].line)
+	end
+
+	local fullText = table.concat(lines, "\n---\n")
+	lastReport = fullText
+	resultText.Text = fullText
+
+	local textBounds = resultText.TextBounds.Y + 12
+	resultText.Size = UDim2.new(1, -8, 0, math.max(100, textBounds))
+	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, math.max(100, textBounds))
 end
+
+scanBtn.MouseButton1Click:Connect(runScan)
+
+copyBtn.MouseButton1Click:Connect(function()
+	if lastReport ~= "" and setclipboard then
+		setclipboard(lastReport)
+		copyBtn.Text = "Copiado!"
+		task.wait(1)
+		copyBtn.Text = "Copiar"
+	end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	screenGui:Destroy()
+end)
