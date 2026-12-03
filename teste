@@ -5,9 +5,8 @@ local CoreGui = game:GetService("CoreGui")
 local player = Players.LocalPlayer
 local maxDistance = 5
 
--- Diferença calculada agora: Alvo (315, 5, 672) - Atual (325, 5, 630)
-local dockOffset = Vector3.new(-10, 0, 42)
-local matchCoordinateSign = false
+-- Offset calculado: Pesca (314, 5, 673) - Plot (125, 0, 227)
+local fishOffsetFromPlot = Vector3.new(189, 5, 446)
 
 local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
 
@@ -136,31 +135,6 @@ local function updateStatus(text, color)
 	infoLabel.Text = string.format("Ciclos: %d  |  Plot: %s", cycleCount, activePlotName)
 end
 
-local function signOf(n)
-	if n > 0 then return 1
-	elseif n < 0 then return -1
-	else return 0 end
-end
-
-local function applySignAxis(baseCoord, offsetComponent)
-	if not matchCoordinateSign then
-		return baseCoord + offsetComponent
-	end
-	local s = signOf(baseCoord)
-	if s == 0 then
-		return baseCoord + offsetComponent
-	end
-	return baseCoord + (math.abs(offsetComponent) * s)
-end
-
-local function computeAdjustedPosition(dockPos)
-	return Vector3.new(
-		applySignAxis(dockPos.X, dockOffset.X),
-		dockPos.Y + dockOffset.Y,
-		applySignAxis(dockPos.Z, dockOffset.Z)
-	)
-end
-
 local function extractPosition(inst)
 	if not inst then return nil end
 	if inst:IsA("Model") then
@@ -175,55 +149,36 @@ local function isPlotName(name)
 	return string.match(string.lower(name), "^plot") ~= nil
 end
 
-local function findDockInPlot(plot)
-	local estate = plot:FindFirstChild("Estate")
-	local pond = estate and estate:FindFirstChild("Pond")
-	local dock = pond and pond:FindFirstChild("Dock")
-	if dock then
-		local pos = extractPosition(dock)
-		if pos then return pos end
-	end
-
-	for _, desc in ipairs(plot:GetDescendants()) do
-		if string.lower(desc.Name) == "dock" then
-			local pos = extractPosition(desc)
-			if pos then return pos end
-		end
-	end
-
-	return nil
-end
-
-local function scanPlotsAndDock()
+local function scanPlots()
 	local character = player.Character
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
 	local refPos = rootPart and rootPart.Position
 
-	local closestPos = nil
+	local closestTargetPos = nil
 	local closestPlot = "--"
 	local shortestDist = math.huge
 	local plotsFound = 0
 
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		if isPlotName(obj.Name) then
-			plotsFound += 1
-			local dockPos = findDockInPlot(obj)
-			if dockPos then
-				local targetPos = computeAdjustedPosition(dockPos)
+			local plotPos = extractPosition(obj)
+			if plotPos then
+				plotsFound += 1
+				local targetPos = plotPos + fishOffsetFromPlot
 				if not refPos then
 					return targetPos, obj.Name, plotsFound
 				end
 				local dist = (targetPos - refPos).Magnitude
 				if dist < shortestDist then
 					shortestDist = dist
-					closestPos = targetPos
+					closestTargetPos = targetPos
 					closestPlot = obj.Name
 				end
 			end
 		end
 	end
 
-	return closestPos, closestPlot, plotsFound
+	return closestTargetPos, closestPlot, plotsFound
 end
 
 local function teleportIfNeeded(targetPos)
@@ -232,18 +187,18 @@ local function teleportIfNeeded(targetPos)
 
 	local distance = (rootPart.Position - targetPos).Magnitude
 	if distance > maxDistance then
-		updateStatus("Teleportando para o ponto...", Color3.fromRGB(130, 195, 255))
+		updateStatus("Teleportando para a pesca...", Color3.fromRGB(130, 195, 255))
 		rootPart.CFrame = CFrame.new(targetPos)
 		task.wait(0.5)
 	else
-		updateStatus("Já no ponto (sem teleporte)", Color3.fromRGB(165, 225, 185))
+		updateStatus("Já no local (sem teleporte)", Color3.fromRGB(165, 225, 185))
 	end
 end
 
--- 1) Busca imediata e contínua assim que o script executa
+-- 1) Busca contínua da posição do Plot assim que o script inicia
 task.spawn(function()
 	while screenGui.Parent do
-		local targetPos, plotName, plotsFound = scanPlotsAndDock()
+		local targetPos, plotName, plotsFound = scanPlots()
 		if targetPos then
 			cachedTargetPos = targetPos
 			activePlotName = plotName
@@ -254,7 +209,7 @@ task.spawn(function()
 			cachedTargetPos = nil
 			if not isRunning then
 				if plotsFound > 0 then
-					updateStatus(string.format("%d Plot(s), aguardando Dock...", plotsFound), Color3.fromRGB(255, 200, 110))
+					updateStatus("Plot sem posição válida...", Color3.fromRGB(255, 200, 110))
 				else
 					updateStatus("Procurando Plot1, Plot2, Plot3...", Color3.fromRGB(190, 200, 215))
 				end
@@ -268,14 +223,14 @@ end)
 task.spawn(function()
 	while screenGui.Parent do
 		if isRunning then
-			local targetPos, plotName = scanPlotsAndDock()
+			local targetPos, plotName = scanPlots()
 			targetPos = targetPos or cachedTargetPos
 			if plotName ~= "--" then
 				activePlotName = plotName
 			end
 
 			if not targetPos then
-				updateStatus("Aguardando Dock carregar...", Color3.fromRGB(255, 130, 130))
+				updateStatus("Aguardando Plot carregar...", Color3.fromRGB(255, 130, 130))
 				task.wait(1)
 				continue
 			end
