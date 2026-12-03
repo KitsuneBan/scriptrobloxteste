@@ -9,6 +9,7 @@ local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Re
 local isRunning = false
 local cycleCount = 0
 local activePlotName = "--"
+local cachedDockPos = nil
 
 -- Remove UI anterior caso o script seja executado novamente
 local existingGui = (gethui and gethui():FindFirstChild("AutoFishHUD")) or CoreGui:FindFirstChild("AutoFishHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("AutoFishHUD")
@@ -27,7 +28,7 @@ mainFrame.Name = "MainFrame"
 mainFrame.Size = UDim2.new(0, 260, 0, 145)
 mainFrame.Position = UDim2.new(0, 20, 0.5, -72)
 mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
-mainFrame.BackgroundTransparency = 0.28 -- Efeito translúcido
+mainFrame.BackgroundTransparency = 0.28
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Draggable = true
@@ -88,7 +89,7 @@ local statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -16, 0, 24)
 statusLabel.Position = UDim2.new(0, 8, 0, 4)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Status: Aguardando ativação"
+statusLabel.Text = "Status: Procurando Plots..."
 statusLabel.TextColor3 = Color3.fromRGB(190, 200, 215)
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.TextSize = 12
@@ -131,20 +132,41 @@ local function updateStatus(text, color)
 end
 
 local function extractPosition(inst)
+	if not inst then return nil end
 	if inst:IsA("Model") then
-		return inst.WorldPivot.Position
+		return inst:GetPivot().Position
 	elseif inst:IsA("BasePart") then
 		return inst.Position
 	end
 	return nil
 end
 
-local function getDockPosition()
-	local plotsFolder = workspace:FindFirstChild("Plots")
-	if not plotsFolder then
-		return nil, "--"
+local function isPlotName(name)
+	-- Reconhece Plot1, Plot2, Plot3, plot_1, etc.
+	return string.match(string.lower(name), "^plot") ~= nil
+end
+
+local function findDockInPlot(plot)
+	local estate = plot:FindFirstChild("Estate")
+	local pond = estate and estate:FindFirstChild("Pond")
+	local dock = pond and pond:FindFirstChild("Dock")
+	if dock then
+		local pos = extractPosition(dock)
+		if pos then return pos end
 	end
 
+	-- Fallback interno caso Dock esteja em outro nível dentro do Plot
+	for _, desc in ipairs(plot:GetDescendants()) do
+		if string.lower(desc.Name) == "dock" then
+			local pos = extractPosition(desc)
+			if pos then return pos end
+		end
+	end
+
+	return nil
+end
+
+local function scanPlotsAndDock()
 	local character = player.Character
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
 	local refPos = rootPart and rootPart.Position
@@ -152,31 +174,28 @@ local function getDockPosition()
 	local closestPos = nil
 	local closestPlot = "--"
 	local shortestDist = math.huge
+	local plotsFound = 0
 
-	-- Percorre Workspace -> Plots -> Plot* -> Estate -> Pond -> Dock
-	for _, plot in ipairs(plotsFolder:GetChildren()) do
-		local estate = plot:FindFirstChild("Estate")
-		local pond = estate and estate:FindFirstChild("Pond")
-		local dock = pond and pond:FindFirstChild("Dock")
-
-		if dock then
-			local pos = extractPosition(dock)
-			if pos then
+	-- Procura qualquer instância Plot* em qualquer lugar do Workspace
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if isPlotName(obj.Name) then
+			plotsFound += 1
+			local dockPos = findDockInPlot(obj)
+			if dockPos then
 				if not refPos then
-					return pos, plot.Name
+					return dockPos, obj.Name, plotsFound
 				end
-
-				local dist = (pos - refPos).Magnitude
+				local dist = (dockPos - refPos).Magnitude
 				if dist < shortestDist then
 					shortestDist = dist
-					closestPos = pos
-					closestPlot = plot.Name
+					closestPos = dockPos
+					closestPlot = obj.Name
 				end
 			end
 		end
 	end
 
-	return closestPos, closestPlot
+	return closestPos, closestPlot, plotsFound
 end
 
 local function teleportIfNeeded(pos)
@@ -193,15 +212,42 @@ local function teleportIfNeeded(pos)
 	end
 end
 
--- Loop principal
+-- 1) Busca imediata e contínua assim que o script executa (independente de onde esteja)
+task.spawn(function()
+	while screenGui.Parent do
+		local dockPos, plotName, plotsFound = scanPlotsAndDock()
+		if dockPos then
+			cachedDockPos = dockPos
+			activePlotName = plotName
+			if not isRunning then
+				updateStatus(string.format("Pronto (%s)", plotName), Color3.fromRGB(150, 230, 180))
+			end
+		else
+			cachedDockPos = nil
+			if not isRunning then
+				if plotsFound > 0 then
+					updateStatus(string.format("%d Plot(s), aguardando Dock...", plotsFound), Color3.fromRGB(255, 200, 110))
+				else
+					updateStatus("Procurando Plot1, Plot2, Plot3...", Color3.fromRGB(190, 200, 215))
+				end
+			end
+		end
+		task.wait(1)
+	end
+end)
+
+-- 2) Loop principal de pesca (ativado/desativado pelo botão)
 task.spawn(function()
 	while screenGui.Parent do
 		if isRunning then
-			local dockPos, plotName = getDockPosition()
-			activePlotName = plotName
+			local dockPos, plotName = scanPlotsAndDock()
+			dockPos = dockPos or cachedDockPos
+			if plotName ~= "--" then
+				activePlotName = plotName
+			end
 
 			if not dockPos then
-				updateStatus("Dock não encontrado!", Color3.fromRGB(255, 130, 130))
+				updateStatus("Aguardando Dock carregar...", Color3.fromRGB(255, 130, 130))
 				task.wait(1)
 				continue
 			end
@@ -246,7 +292,11 @@ toggleBtn.MouseButton1Click:Connect(function()
 	else
 		toggleBtn.Text = "Ativar Loop"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
-		updateStatus("Pausado", Color3.fromRGB(190, 200, 215))
+		if cachedDockPos then
+			updateStatus(string.format("Pausado (%s)", activePlotName), Color3.fromRGB(190, 200, 215))
+		else
+			updateStatus("Pausado • Procurando Plots...", Color3.fromRGB(190, 200, 215))
+		end
 	end
 end)
 
