@@ -264,7 +264,7 @@ playerPropsLbl.Parent = playerScroll
 -- ================= ABA 2: MUNDO =================
 local filterBox = makeInput(pages["Mundo"], "Filtrar nome/classe (vazio = tudo)", "", 0, 0, 0.44)
 local scanWorldBtn = makeBtn(pages["Mundo"], "Escanear", 0.44, 0, 0.26, 24, Color3.fromRGB(58, 108, 198))
-local exportTgBtn = makeBtn(pages["Mundo"], "Exportar TG", 0.70, 0, 0.30, 24, Color3.fromRGB(36, 138, 196))
+local exportTgBtn = makeBtn(pages["Mundo"], "Exportar .TXT", 0.70, 0, 0.30, 24, Color3.fromRGB(36, 138, 196))
 
 local prevPageBtn = makeBtn(pages["Mundo"], "< Ant", 0, 28, 0.25, 22, Color3.fromRGB(40, 48, 65))
 local pageInfoLbl = makeLabel(pages["Mundo"], "Pág 1/1 (0)", 84, 30, 0.50, 18, Color3.fromRGB(190, 205, 225), Enum.Font.GothamBold, 10)
@@ -407,7 +407,7 @@ local function collectAvailableItems(inst)
 			table.insert(items, {
 				name = prop,
 				kind = "prop",
-				display = string.format("%s = %s", prop, formatVal(val)),
+				display = string.format("%s=%s", prop, formatVal(val)),
 				rawVal = val
 			})
 		end
@@ -421,7 +421,7 @@ local function collectAvailableItems(inst)
 			table.insert(items, {
 				name = tostring(k),
 				kind = "attr",
-				display = string.format("@%s = %s", tostring(k), formatVal(v)),
+				display = string.format("@%s=%s", tostring(k), formatVal(v)),
 				rawVal = v
 			})
 		end
@@ -638,9 +638,8 @@ local function scanWholeWorld()
 	worldPage = 1
 
 	local query = string.lower(string.match(filterBox.Text or "", "^%s*(.-)%s*$") or "")
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local refPos = root and root.Position
+	local seenSignatures = {}
+	local seenRemotes = {}
 
 	local totalWorkspace = 0
 	local totalReplicated = 0
@@ -652,9 +651,14 @@ local function scanWholeWorld()
 		local name = obj.Name
 		local cls = obj.ClassName
 		classCounts[cls] = (classCounts[cls] or 0) + 1
+
 		if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
 			totalRemotes += 1
-			table.insert(collectedRemotesList, string.format("%s [%s]", obj:GetFullName(), cls))
+			local remSig = name .. "|" .. cls
+			if not seenRemotes[remSig] then
+				seenRemotes[remSig] = true
+				table.insert(collectedRemotesList, string.format("%s [%s]", name, cls))
+			end
 		end
 
 		local matchFilter = (query == "")
@@ -662,19 +666,15 @@ local function scanWholeWorld()
 			or string.find(string.lower(cls), query, 1, true) ~= nil
 
 		if matchFilter then
-			local distStr = ""
-			local p = nil
-			pcall(function()
-				if obj:IsA("BasePart") then p = obj.Position
-				elseif obj:IsA("Model") then p = obj:GetPivot().Position end
-			end)
-			if p and refPos then
-				distStr = string.format(" [%.0fsu]", (p - refPos).Magnitude)
+			-- Deduplica por bucket + nome + classe: importa saber que existe, não quantos existem
+			local sig = bucket .. "|" .. name .. "|" .. cls
+			if not seenSignatures[sig] then
+				seenSignatures[sig] = true
+				table.insert(worldEntries, {
+					inst = obj,
+					label = string.format("%s|%s(%s)", bucket, name, cls)
+				})
 			end
-			table.insert(worldEntries, {
-				inst = obj,
-				label = string.format("%s | %s (%s)%s", bucket, name, cls, distStr)
-			})
 		end
 	end
 
@@ -703,65 +703,147 @@ local function scanWholeWorld()
 	table.sort(topClasses, function(a, b) return a.v > b.v end)
 
 	local topStr = {}
-	for i = 1, math.min(#topClasses, 8) do
-		table.insert(topStr, topClasses[i].k .. ":" .. topClasses[i].v)
+	for i = 1, math.min(#topClasses, 10) do
+		table.insert(topStr, topClasses[i].k)
 	end
 
 	worldSummaryText = string.format(
-		"Workspace: %d | ReplicatedStorage: %d | Lighting: %d | Remotes: %d\nClasses: %s",
+		"WS:%d | RS:%d | LT:%d | Remotes:%d\nClasses presentes: %s",
 		totalWorkspace, totalReplicated, totalLighting, totalRemotes, table.concat(topStr, ", ")
 	)
 
 	renderWorldPage()
-	editorFeedbackLbl.Text = string.format("Varredura completa: %d itens | %d remotes.", #worldEntries, totalRemotes)
+	editorFeedbackLbl.Text = string.format("Varredura completa: %d únicos | %d remotes únicos.", #worldEntries, #collectedRemotesList)
 	return totalWorkspace, totalReplicated, totalLighting, totalRemotes
 end
 
-local function performHttpPost(url, jsonBody)
+local function appendCompactInstance(lines, tag, inst)
+	if not inst then return end
+	local props = {}
+	for _, it in ipairs(collectAvailableItems(inst)) do
+		table.insert(props, it.display)
+	end
+	table.insert(lines, string.format("[%s:%s:%s] %s", tag, inst.Name, inst.ClassName, table.concat(props, ";")))
+end
+
+local function buildFullTxtReport(wsCount, rsCount, ltCount, remCount)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+
+	local lines = {
+		string.format("FOXSCRIPTS DUMP | PlaceId:%s | JobId:%s", tostring(game.PlaceId), tostring(game.JobId)),
+		string.format("Totais: WS=%d RS=%d LT=%d Remotes=%d Únicos=%d", wsCount, rsCount, ltCount, remCount, #worldEntries),
+		worldSummaryText,
+		"",
+	}
+
+	appendCompactInstance(lines, "PLAYER", player)
+	appendCompactInstance(lines, "CHAR", char)
+	appendCompactInstance(lines, "HUM", hum)
+	if hum then
+		local okSt, st = pcall(function() return hum:GetState().Name end)
+		if okSt and st then
+			table.insert(lines, "[HUM_STATE] " .. st)
+		end
+	end
+	appendCompactInstance(lines, "ROOT", root)
+
+	if activeEditTarget and activeEditTarget ~= player and activeEditTarget ~= char and activeEditTarget ~= hum and activeEditTarget ~= root then
+		appendCompactInstance(lines, "ALVO", activeEditTarget)
+	end
+
+	if #collectedRemotesList > 0 then
+		table.insert(lines, "\n[REMOTES_UNICOS]")
+		for _, r in ipairs(collectedRemotesList) do
+			table.insert(lines, r)
+		end
+	end
+
+	if #worldEntries > 0 then
+		table.insert(lines, "\n[ITENS_UNICOS]")
+		for _, entry in ipairs(worldEntries) do
+			table.insert(lines, entry.label)
+		end
+	end
+
+	return table.concat(lines, "\n")
+end
+
+local function sendTxtDocumentTelegram(token, chatId, filename, contentText, captionText)
 	local reqFunc = http_request or request or (syn and syn.request) or (http and http.request)
+	local docUrl = string.format("https://api.telegram.org/bot%s/sendDocument", token)
+
 	if reqFunc then
+		local boundary = "----FoxScriptsBoundary7MA4YWxkTrZu0gW"
+		local body = table.concat({
+			"--" .. boundary,
+			'Content-Disposition: form-data; name="chat_id"',
+			"",
+			tostring(chatId),
+			"--" .. boundary,
+			'Content-Disposition: form-data; name="caption"',
+			"",
+			tostring(captionText or "FoxScripts Dump"),
+			"--" .. boundary,
+			string.format('Content-Disposition: form-data; name="document"; filename="%s"', filename),
+			"Content-Type: text/plain; charset=utf-8",
+			"",
+			contentText,
+			"--" .. boundary .. "--",
+			""
+		}, "\r\n")
+
 		local ok, res = pcall(function()
 			return reqFunc({
-				Url = url,
+				Url = docUrl,
 				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = jsonBody
+				Headers = {
+					["Content-Type"] = "multipart/form-data; boundary=" .. boundary
+				},
+				Body = body
 			})
 		end)
+
 		if ok and res then
-			local code = res.StatusCode or res.Status or 200
-			if tonumber(code) and tonumber(code) >= 200 and tonumber(code) < 300 then
-				return true, "Enviado"
+			local code = tonumber(res.StatusCode or res.Status or 200)
+			if code and code >= 200 and code < 300 then
+				return true, "Arquivo .txt enviado!"
 			end
 			return false, "HTTP " .. tostring(code)
 		end
-		return false, "Falha na requisição HTTP"
 	end
 
-	local okHttp, errHttp = pcall(function()
-		HttpService:PostAsync(url, jsonBody, Enum.HttpContentType.ApplicationJson)
-	end)
-	if okHttp then
-		return true, "Enviado"
+	-- Fallback para sendMessage caso o executor não suporte multipart/form-data
+	local msgUrl = string.format("https://api.telegram.org/bot%s/sendMessage", token)
+	local chunkSize = 3800
+	for i = 1, #contentText, chunkSize do
+		local part = string.sub(contentText, i, math.min(#contentText, i + chunkSize - 1))
+		local payload = HttpService:JSONEncode({
+			chat_id = chatId,
+			text = part
+		})
+		local okMsg = pcall(function()
+			if reqFunc then
+				reqFunc({
+					Url = msgUrl,
+					Method = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body = payload
+				})
+			else
+				HttpService:PostAsync(msgUrl, payload, Enum.HttpContentType.ApplicationJson)
+			end
+		end)
+		if not okMsg then
+			return false, "Falha ao enviar via sendDocument e sendMessage"
+		end
 	end
-	return false, tostring(errHttp)
+
+	return true, "Enviado via mensagem (fallback)"
 end
 
-local function appendInstanceSection(outLines, sectionTitle, inst)
-	table.insert(outLines, "\n[" .. sectionTitle .. "]")
-	if not inst then
-		table.insert(outLines, "<indisponível>")
-		return
-	end
-	local fullPath = "--"
-	pcall(function() fullPath = inst:GetFullName() end)
-	table.insert(outLines, string.format("Nome: %s | Classe: %s | Caminho: %s", inst.Name, inst.ClassName, fullPath))
-	for _, it in ipairs(collectAvailableItems(inst)) do
-		table.insert(outLines, "- " .. it.display)
-	end
-end
-
-local function exportEverythingToTelegram()
+local function exportEverythingAsTxt()
 	local token = Config.Telegram.BotToken
 	local chatId = Config.Telegram.ChatId
 
@@ -771,77 +853,22 @@ local function exportEverythingToTelegram()
 		return
 	end
 
-	editorFeedbackLbl.Text = "Varrendo tudo (mundo + player) sem limite..."
+	editorFeedbackLbl.Text = "Varrendo tudo e gerando .txt..."
 	task.wait()
 
 	local wsCount, rsCount, ltCount, remCount = scanWholeWorld()
+	local reportText = buildFullTxtReport(wsCount, rsCount, ltCount, remCount)
+	local filename = string.format("FoxScripts_%s.txt", tostring(game.PlaceId))
+	local caption = string.format("FoxScripts | WS:%d RS:%d LT:%d | Únicos:%d", wsCount, rsCount, ltCount, #worldEntries)
 
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-
-	local lines = {
-		"FoxScripts Universal — Dump Completo Sem Limite",
-		"PlaceId: " .. tostring(game.PlaceId) .. " | JobId: " .. tostring(game.JobId),
-		string.format("Totais Mundo -> WS: %d | RS: %d | LT: %d | Remotes: %d | Coletados: %d", wsCount, rsCount, ltCount, remCount, #worldEntries),
-		"",
-		"[ RESUMO DO MUNDO ]",
-		worldSummaryText,
-	}
-
-	appendInstanceSection(lines, "PLAYER", player)
-	appendInstanceSection(lines, "CHARACTER", char)
-	appendInstanceSection(lines, "HUMANOID", hum)
-	if hum then
-		local okSt, st = pcall(function() return hum:GetState().Name end)
-		table.insert(lines, "- State = " .. (okSt and st or "--"))
-	end
-	appendInstanceSection(lines, "ROOTPART", root)
-
-	if activeEditTarget and activeEditTarget ~= player and activeEditTarget ~= char and activeEditTarget ~= hum and activeEditTarget ~= root then
-		appendInstanceSection(lines, "ALVO ATIVO", activeEditTarget)
+	editorFeedbackLbl.Text = "Enviando arquivo .txt ao Telegram..."
+	local ok, statusMsg = sendTxtDocumentTelegram(token, chatId, filename, reportText, caption)
+	if not ok then
+		editorFeedbackLbl.Text = "Erro Telegram: " .. tostring(statusMsg)
+		return
 	end
 
-	if #collectedRemotesList > 0 then
-		table.insert(lines, string.format("\n[ TODOS OS REMOTES (%d) ]", #collectedRemotesList))
-		for i = 1, #collectedRemotesList do
-			table.insert(lines, "- " .. collectedRemotesList[i])
-		end
-	end
-
-	if #worldEntries > 0 then
-		table.insert(lines, string.format("\n[ TODOS OS ITENS COLETADOS (%d) ]", #worldEntries))
-		for i = 1, #worldEntries do
-			table.insert(lines, "- " .. worldEntries[i].label)
-		end
-	end
-
-	local fullText = table.concat(lines, "\n")
-	local endpoint = string.format("https://api.telegram.org/bot%s/sendMessage", token)
-
-	local chunkSize = 3800
-	local chunks = {}
-	for i = 1, #fullText, chunkSize do
-		table.insert(chunks, string.sub(fullText, i, math.min(#fullText, i + chunkSize - 1)))
-	end
-
-	for idx, part in ipairs(chunks) do
-		editorFeedbackLbl.Text = string.format("Enviando parte %d/%d ao Telegram...", idx, #chunks)
-		local payload = HttpService:JSONEncode({
-			chat_id = chatId,
-			text = (#chunks > 1) and string.format("(%d/%d)\n%s", idx, #chunks, part) or part
-		})
-		local ok, statusMsg = performHttpPost(endpoint, payload)
-		if not ok then
-			editorFeedbackLbl.Text = "Erro Telegram na parte " .. tostring(idx) .. ": " .. tostring(statusMsg)
-			return
-		end
-		if idx < #chunks then
-			task.wait(0.25)
-		end
-	end
-
-	editorFeedbackLbl.Text = string.format("Exportação completa enviada (%d parte(s))!", #chunks)
+	editorFeedbackLbl.Text = statusMsg
 end
 
 prevPageBtn.MouseButton1Click:Connect(function()
@@ -1005,7 +1032,7 @@ copyPathBtn.MouseButton1Click:Connect(function()
 end)
 
 scanWorldBtn.MouseButton1Click:Connect(scanWholeWorld)
-exportTgBtn.MouseButton1Click:Connect(exportEverythingToTelegram)
+exportTgBtn.MouseButton1Click:Connect(exportEverythingAsTxt)
 
 local acc = 0
 local loopConn
