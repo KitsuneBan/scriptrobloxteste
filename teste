@@ -2,8 +2,8 @@ local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
+local scanRadius = 150
 
--- Remove UI anterior caso rode de novo
 local existingGui = (gethui and gethui():FindFirstChild("FishScannerHUD")) or CoreGui:FindFirstChild("FishScannerHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("FishScannerHUD")
 if existingGui then
 	existingGui:Destroy()
@@ -35,7 +35,7 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -40, 0, 28)
 titleLabel.Position = UDim2.new(0, 10, 0, 6)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "Scanner de Pesca (Mobile)"
+titleLabel.Text = "Scanner 150su (Sem Char)"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 248)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 13
@@ -83,7 +83,7 @@ listLayout.Padding = UDim.new(0, 4)
 local resultText = Instance.new("TextLabel")
 resultText.Size = UDim2.new(1, -8, 0, 100)
 resultText.BackgroundTransparency = 1
-resultText.Text = "Toque em 'Escanear Aqui' no local de pesca."
+resultText.Text = "Toque em 'Escanear Aqui' perto da pesca."
 resultText.TextColor3 = Color3.fromRGB(205, 215, 230)
 resultText.Font = Enum.Font.Gotham
 resultText.TextSize = 10
@@ -118,6 +118,10 @@ Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 8)
 
 local lastReport = ""
 
+local function isCharacterPart(obj, char)
+	return char ~= nil and (obj == char or obj:IsDescendantOf(char))
+end
+
 local function runScan()
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -131,22 +135,24 @@ local function runScan()
 
 	local hits = {}
 	for _, obj in ipairs(workspace:GetDescendants()) do
-		local objPos
-		if obj:IsA("BasePart") then
-			objPos = obj.Position
-		elseif obj:IsA("Model") then
-			objPos = obj:GetPivot().Position
-		elseif obj:IsA("Attachment") then
-			objPos = obj.WorldPosition
-		end
+		if not isCharacterPart(obj, char) then
+			local objPos
+			if obj:IsA("BasePart") then
+				objPos = obj.Position
+			elseif obj:IsA("Model") then
+				objPos = obj:GetPivot().Position
+			elseif obj:IsA("Attachment") then
+				objPos = obj.WorldPosition
+			end
 
-		if objPos then
-			local dist = (objPos - p).Magnitude
-			if dist <= 45 then
-				table.insert(hits, {
-					dist = dist,
-					line = string.format("%.1fsu | %s (%s)\n%s", dist, obj.Name, obj.ClassName, obj:GetFullName())
-				})
+			if objPos then
+				local dist = (objPos - p).Magnitude
+				if dist <= scanRadius then
+					table.insert(hits, {
+						dist = dist,
+						line = string.format("%.1fsu | %s (%s)\n%s", dist, obj.Name, obj.ClassName, obj:GetFullName())
+					})
+				end
 			end
 		end
 	end
@@ -154,8 +160,12 @@ local function runScan()
 	table.sort(hits, function(a, b) return a.dist < b.dist end)
 
 	local lines = { string.format("Pos: %d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z)) }
-	for i = 1, math.min(#hits, 12) do
+	for i = 1, math.min(#hits, 15) do
 		table.insert(lines, hits[i].line)
+	end
+
+	if #hits == 0 then
+		table.insert(lines, "Nenhum objeto de cenário até 150su.")
 	end
 
 	local fullText = table.concat(lines, "\n---\n")
