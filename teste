@@ -4,6 +4,8 @@ local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 local maxDistance = 5
+local preFishDelay = 3 -- Aguarda 3 segundos antes de começar o ciclo de pesca
+local waitFishSeconds = 5
 
 -- Referência informada: Home (183, 5, 267) -> Pesca (315, 5, 673)
 local fallbackHomePos = Vector3.new(183, 5, 267)
@@ -13,7 +15,7 @@ local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Re
 
 local isRunning = false
 local cycleCount = 0
-local lastTargetPos = nil
+local lockedFishPos = nil
 
 -- Remove UI anterior caso o script seja executado novamente
 local existingGui = (gethui and gethui():FindFirstChild("AutoFishHomeHUD")) or CoreGui:FindFirstChild("AutoFishHomeHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("AutoFishHomeHUD")
@@ -117,16 +119,25 @@ local function updateUI(statusText, color)
 	statusLabel.TextColor3 = color or Color3.fromRGB(210, 220, 235)
 
 	local alvoStr = "--"
-	if lastTargetPos then
+	if lockedFishPos then
 		alvoStr = string.format("%d, %d, %d",
-			math.round(lastTargetPos.X),
-			math.round(lastTargetPos.Y),
-			math.round(lastTargetPos.Z))
+			math.round(lockedFishPos.X),
+			math.round(lockedFishPos.Y),
+			math.round(lockedFishPos.Z))
 	end
 	infoLabel.Text = string.format("Ciclos: %d  |  Alvo: %s", cycleCount, alvoStr)
 end
 
-local function goHomeAndComputeFishPos()
+local function waitSecondsInterruptible(seconds, labelPrefix)
+	for remaining = seconds, 1, -1 do
+		if not isRunning then return false end
+		updateUI(string.format("%s (%ds)...", labelPrefix, remaining), Color3.fromRGB(210, 220, 235))
+		task.wait(1)
+	end
+	return isRunning
+end
+
+local function resolveInitialFishPos()
 	local char = player.Character or player.CharacterAdded:Wait()
 	local root = char:WaitForChild("HumanoidRootPart")
 
@@ -135,7 +146,6 @@ local function goHomeAndComputeFishPos()
 		actionRemote:InvokeServer("goHome")
 	end)
 
-	-- Aguarda estabilizar a posição após o goHome
 	local prevPos = root.Position
 	task.wait(0.8)
 	local settled = false
@@ -154,16 +164,37 @@ local function goHomeAndComputeFishPos()
 	return homePos + homeToFishOffset
 end
 
-local function teleportToFishPos(targetPos)
+local function ensureAtFishPos()
 	local char = player.Character or player.CharacterAdded:Wait()
 	local root = char:WaitForChild("HumanoidRootPart")
 
-	local dist = (root.Position - targetPos).Magnitude
-	if dist > maxDistance then
+	if not lockedFishPos then
+		lockedFishPos = resolveInitialFishPos()
+		if not isRunning or not lockedFishPos then return false end
+
 		updateUI("Teleportando para pesca...", Color3.fromRGB(130, 195, 255))
-		root.CFrame = CFrame.new(targetPos)
-		task.wait(0.5)
+		root.CFrame = CFrame.new(lockedFishPos)
+		task.wait(0.4)
+		return waitSecondsInterruptible(preFishDelay, "Preparando pesca")
 	end
+
+	-- Já teleportou uma vez: só puxa de volta se sair do raio permitido
+	local dist = (root.Position - lockedFishPos).Magnitude
+	if dist > maxDistance then
+		updateUI("Saiu do ponto! Voltando...", Color3.fromRGB(255, 195, 110))
+		root.CFrame = CFrame.new(lockedFishPos)
+		task.wait(0.4)
+		return waitSecondsInterruptible(preFishDelay, "Aguardando após TP")
+	end
+
+	return true
+end
+
+local function invokeFishingAction(actionName)
+	local ok, err = pcall(function()
+		actionRemote:InvokeServer(actionName)
+	end)
+	return ok, err
 end
 
 toggleBtn.MouseButton1Click:Connect(function()
@@ -187,30 +218,16 @@ end)
 task.spawn(function()
 	while screenGui.Parent do
 		if isRunning then
-			local fishPos = goHomeAndComputeFishPos()
-			if not isRunning or not fishPos then continue end
-
-			lastTargetPos = fishPos
-			teleportToFishPos(fishPos)
-			if not isRunning then continue end
+			local ready = ensureAtFishPos()
+			if not isRunning or not ready then continue end
 
 			updateUI("Lançando vara (fishCast)...", Color3.fromRGB(255, 220, 120))
-			pcall(function()
-				actionRemote:InvokeServer("fishCast")
-			end)
+			invokeFishingAction("fishCast")
 
-			for remaining = 5, 1, -1 do
-				if not isRunning then break end
-				updateUI(string.format("Aguardando peixe (%ds)...", remaining), Color3.fromRGB(210, 220, 235))
-				task.wait(1)
-			end
-
-			if not isRunning then continue end
+			if not waitSecondsInterruptible(waitFishSeconds, "Aguardando peixe") then continue end
 
 			updateUI("Recolhendo (fishReel)...", Color3.fromRGB(130, 235, 175))
-			pcall(function()
-				actionRemote:InvokeServer("fishReel")
-			end)
+			invokeFishingAction("fishReel")
 
 			cycleCount += 1
 			updateUI("Ciclo concluído", Color3.fromRGB(150, 240, 180))
