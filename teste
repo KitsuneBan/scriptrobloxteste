@@ -8,6 +8,7 @@ local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Re
 
 local isRunning = false
 local cycleCount = 0
+local activePlotName = "--"
 
 -- Remove UI anterior caso o script seja executado novamente
 local existingGui = (gethui and gethui():FindFirstChild("AutoFishHUD")) or CoreGui:FindFirstChild("AutoFishHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("AutoFishHUD")
@@ -123,15 +124,27 @@ btnCorner.CornerRadius = UDim.new(0, 8)
 btnCorner.Parent = toggleBtn
 
 -- Funções auxiliares
-local activePlotName = "--"
-
 local function updateStatus(text, color)
 	statusLabel.Text = "Status: " .. text
 	statusLabel.TextColor3 = color or Color3.fromRGB(210, 220, 235)
 	infoLabel.Text = string.format("Ciclos: %d  |  Plot: %s", cycleCount, activePlotName)
 end
 
+local function extractPosition(inst)
+	if inst:IsA("Model") then
+		return inst.WorldPivot.Position
+	elseif inst:IsA("BasePart") then
+		return inst.Position
+	end
+	return nil
+end
+
 local function getDockPosition()
+	local plotsFolder = workspace:FindFirstChild("Plots")
+	if not plotsFolder then
+		return nil, "--"
+	end
+
 	local character = player.Character
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
 	local refPos = rootPart and rootPart.Position
@@ -140,22 +153,24 @@ local function getDockPosition()
 	local closestPlot = "--"
 	local shortestDist = math.huge
 
-	for _, child in ipairs(workspace:GetChildren()) do
-		if string.find(string.lower(child.Name), "plot") then
-			local estate = child:FindFirstChild("estate")
-			local pond = estate and estate:FindFirstChild("pond")
-			local dock = pond and pond:FindFirstChild("dock")
+	-- Percorre Workspace -> Plots -> Plot* -> Estate -> Pond -> Dock
+	for _, plot in ipairs(plotsFolder:GetChildren()) do
+		local estate = plot:FindFirstChild("Estate")
+		local pond = estate and estate:FindFirstChild("Pond")
+		local dock = pond and pond:FindFirstChild("Dock")
 
-			if dock and dock:IsA("Model") then
-				local pos = dock.WorldPivot.Position
+		if dock then
+			local pos = extractPosition(dock)
+			if pos then
 				if not refPos then
-					return pos, child.Name
+					return pos, plot.Name
 				end
+
 				local dist = (pos - refPos).Magnitude
 				if dist < shortestDist then
 					shortestDist = dist
 					closestPos = pos
-					closestPlot = child.Name
+					closestPlot = plot.Name
 				end
 			end
 		end
@@ -170,11 +185,11 @@ local function teleportIfNeeded(pos)
 
 	local distance = (rootPart.Position - pos).Magnitude
 	if distance > maxDistance then
-		updateStatus("Teleportando para o dock...", Color3.fromRGB(130, 195, 255))
-		rootPart.CFrame = CFrame.new(pos)
+		updateStatus("Teleportando para o Dock...", Color3.fromRGB(130, 195, 255))
+		rootPart.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
 		task.wait(0.5)
 	else
-		updateStatus("Já no dock (sem teleporte)", Color3.fromRGB(165, 225, 185))
+		updateStatus("Já no Dock (sem teleporte)", Color3.fromRGB(165, 225, 185))
 	end
 end
 
