@@ -1,24 +1,33 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
-local scanRadius = 150
+local maxDistance = 5
+local heightOffset = Vector3.new(0, 3, 0)
+local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
 
-local existingGui = (gethui and gethui():FindFirstChild("FishScannerHUD")) or CoreGui:FindFirstChild("FishScannerHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("FishScannerHUD")
+local cycleCount = 0
+local activeSource = "Buscando..."
+local currentTargetPos = nil
+
+-- Remove UI anterior caso o script seja executado novamente
+local existingGui = (gethui and gethui():FindFirstChild("AutoFishAutoHUD")) or CoreGui:FindFirstChild("AutoFishAutoHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("AutoFishAutoHUD")
 if existingGui then
 	existingGui:Destroy()
 end
 
+-- Interface Translúcida (apenas monitoramento)
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "FishScannerHUD"
+screenGui.Name = "AutoFishAutoHUD"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 290, 0, 230)
-mainFrame.Position = UDim2.new(0.5, -145, 0.2, 0)
+mainFrame.Size = UDim2.new(0, 270, 0, 112)
+mainFrame.Position = UDim2.new(0, 16, 0.45, -56)
 mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
-mainFrame.BackgroundTransparency = 0.25
+mainFrame.BackgroundTransparency = 0.28
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Draggable = true
@@ -28,14 +37,14 @@ Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
 
 local stroke = Instance.new("UIStroke", mainFrame)
 stroke.Color = Color3.fromRGB(255, 255, 255)
-stroke.Transparency = 0.8
+stroke.Transparency = 0.82
 stroke.Thickness = 1
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -40, 0, 28)
+titleLabel.Size = UDim2.new(1, -40, 0, 24)
 titleLabel.Position = UDim2.new(0, 10, 0, 6)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "Scanner 150su (Sem Char)"
+titleLabel.Text = "Auto Pesca • Automático"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 248)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 13
@@ -43,151 +52,227 @@ titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = mainFrame
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 24, 0, 24)
-closeBtn.Position = UDim2.new(1, -30, 0, 8)
+closeBtn.Size = UDim2.new(0, 22, 0, 22)
+closeBtn.Position = UDim2.new(1, -28, 0, 7)
 closeBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.BackgroundTransparency = 0.88
 closeBtn.Text = "×"
 closeBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
 closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 15
+closeBtn.TextSize = 14
 closeBtn.Parent = mainFrame
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-local posLabel = Instance.new("TextLabel")
-posLabel.Size = UDim2.new(1, -20, 0, 22)
-posLabel.Position = UDim2.new(0, 10, 0, 36)
-posLabel.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
-posLabel.BackgroundTransparency = 0.45
-posLabel.Text = "Sua Pos: --"
-posLabel.TextColor3 = Color3.fromRGB(150, 220, 255)
-posLabel.Font = Enum.Font.GothamMedium
-posLabel.TextSize = 11
-posLabel.Parent = mainFrame
-Instance.new("UICorner", posLabel).CornerRadius = UDim.new(0, 6)
+local statusBox = Instance.new("Frame")
+statusBox.Size = UDim2.new(1, -20, 0, 66)
+statusBox.Position = UDim2.new(0, 10, 0, 34)
+statusBox.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
+statusBox.BackgroundTransparency = 0.45
+statusBox.BorderSizePixel = 0
+statusBox.Parent = mainFrame
+Instance.new("UICorner", statusBox).CornerRadius = UDim.new(0, 8)
 
-local scrollFrame = Instance.new("ScrollingFrame")
-scrollFrame.Size = UDim2.new(1, -20, 0, 118)
-scrollFrame.Position = UDim2.new(0, 10, 0, 64)
-scrollFrame.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
-scrollFrame.BackgroundTransparency = 0.5
-scrollFrame.BorderSizePixel = 0
-scrollFrame.ScrollBarThickness = 4
-scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-scrollFrame.Parent = mainFrame
-Instance.new("UICorner", scrollFrame).CornerRadius = UDim.new(0, 8)
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -14, 0, 22)
+statusLabel.Position = UDim2.new(0, 7, 0, 4)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Detectando local..."
+statusLabel.TextColor3 = Color3.fromRGB(190, 210, 235)
+statusLabel.Font = Enum.Font.GothamMedium
+statusLabel.TextSize = 11
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.Parent = statusBox
 
-local listLayout = Instance.new("UIListLayout", scrollFrame)
-listLayout.Padding = UDim.new(0, 4)
+local detailLabel = Instance.new("TextLabel")
+detailLabel.Size = UDim2.new(1, -14, 0, 34)
+detailLabel.Position = UDim2.new(0, 7, 0, 26)
+detailLabel.BackgroundTransparency = 1
+detailLabel.Text = "Alvo: -- | Ciclos: 0"
+detailLabel.TextColor3 = Color3.fromRGB(145, 165, 190)
+detailLabel.Font = Enum.Font.Gotham
+detailLabel.TextSize = 10
+detailLabel.TextWrapped = true
+detailLabel.TextXAlignment = Enum.TextXAlignment.Left
+detailLabel.TextYAlignment = Enum.TextYAlignment.Top
+detailLabel.Parent = statusBox
 
-local resultText = Instance.new("TextLabel")
-resultText.Size = UDim2.new(1, -8, 0, 100)
-resultText.BackgroundTransparency = 1
-resultText.Text = "Toque em 'Escanear Aqui' perto da pesca."
-resultText.TextColor3 = Color3.fromRGB(205, 215, 230)
-resultText.Font = Enum.Font.Gotham
-resultText.TextSize = 10
-resultText.TextWrapped = true
-resultText.TextXAlignment = Enum.TextXAlignment.Left
-resultText.TextYAlignment = Enum.TextYAlignment.Top
-resultText.Parent = scrollFrame
+local isDestroyed = false
 
-local scanBtn = Instance.new("TextButton")
-scanBtn.Size = UDim2.new(0.62, -12, 0, 32)
-scanBtn.Position = UDim2.new(0, 10, 1, -40)
-scanBtn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
-scanBtn.BackgroundTransparency = 0.15
-scanBtn.Text = "Escanear Aqui"
-scanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-scanBtn.Font = Enum.Font.GothamBold
-scanBtn.TextSize = 12
-scanBtn.Parent = mainFrame
-Instance.new("UICorner", scanBtn).CornerRadius = UDim.new(0, 8)
+closeBtn.MouseButton1Click:Connect(function()
+	isDestroyed = true
+	screenGui:Destroy()
+end)
 
-local copyBtn = Instance.new("TextButton")
-copyBtn.Size = UDim2.new(0.38, -14, 0, 32)
-copyBtn.Position = UDim2.new(0.62, 4, 1, -40)
-copyBtn.BackgroundColor3 = Color3.fromRGB(65, 115, 205)
-copyBtn.BackgroundTransparency = 0.15
-copyBtn.Text = "Copiar"
-copyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-copyBtn.Font = Enum.Font.GothamBold
-copyBtn.TextSize = 12
-copyBtn.Parent = mainFrame
-Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 8)
+local function updateUI(statusText, color)
+	if not screenGui.Parent or isDestroyed then return end
+	statusLabel.Text = "Status: " .. statusText
+	statusLabel.TextColor3 = color or Color3.fromRGB(210, 220, 235)
 
-local lastReport = ""
+	local posText = "--"
+	if currentTargetPos then
+		posText = string.format("%d, %d, %d",
+			math.round(currentTargetPos.X),
+			math.round(currentTargetPos.Y),
+			math.round(currentTargetPos.Z))
+	end
+	detailLabel.Text = string.format("Alvo (%s): %s\nCiclos: %d", activeSource, posText, cycleCount)
+end
+
+local function extractPosition(inst)
+	if not inst then return nil end
+	if inst:IsA("Model") then
+		return inst:GetPivot().Position
+	elseif inst:IsA("BasePart") then
+		return inst.Position
+	elseif inst:IsA("Attachment") then
+		return inst.WorldPosition
+	end
+	return nil
+end
 
 local function isCharacterPart(obj, char)
 	return char ~= nil and (obj == char or obj:IsDescendantOf(char))
 end
 
-local function runScan()
+local function resolveTargetAutomatically()
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then
-		posLabel.Text = "Personagem não encontrado"
-		return
-	end
+	local refPos = root and root.Position
 
-	local p = root.Position
-	posLabel.Text = string.format("Sua Pos: %d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z))
+	-- 1) Prioridade: Plot* -> Estate -> Pond -> Dock (em qualquer lugar do Workspace)
+	local bestDockPos = nil
+	local bestDockLabel = nil
+	local bestDockDist = math.huge
 
-	local hits = {}
 	for _, obj in ipairs(workspace:GetDescendants()) do
-		if not isCharacterPart(obj, char) then
-			local objPos
-			if obj:IsA("BasePart") then
-				objPos = obj.Position
-			elseif obj:IsA("Model") then
-				objPos = obj:GetPivot().Position
-			elseif obj:IsA("Attachment") then
-				objPos = obj.WorldPosition
-			end
-
-			if objPos then
-				local dist = (objPos - p).Magnitude
-				if dist <= scanRadius then
-					table.insert(hits, {
-						dist = dist,
-						line = string.format("%.1fsu | %s (%s)\n%s", dist, obj.Name, obj.ClassName, obj:GetFullName())
-					})
+		if string.match(string.lower(obj.Name), "^plot") then
+			local estate = obj:FindFirstChild("Estate")
+			local pond = estate and estate:FindFirstChild("Pond")
+			local dock = pond and pond:FindFirstChild("Dock")
+			local pos = extractPosition(dock)
+			if pos then
+				local candidate = pos + heightOffset
+				if not refPos then
+					return candidate, obj.Name .. "/Dock"
+				end
+				local d = (candidate - refPos).Magnitude
+				if d < bestDockDist then
+					bestDockDist = d
+					bestDockPos = candidate
+					bestDockLabel = obj.Name .. "/Dock"
 				end
 			end
 		end
 	end
 
-	table.sort(hits, function(a, b) return a.dist < b.dist end)
-
-	local lines = { string.format("Pos: %d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z)) }
-	for i = 1, math.min(#hits, 15) do
-		table.insert(lines, hits[i].line)
+	if bestDockPos then
+		return bestDockPos, bestDockLabel
 	end
 
-	if #hits == 0 then
-		table.insert(lines, "Nenhum objeto de cenário até 150su.")
+	-- 2) Segunda tentativa: qualquer objeto chamado "dock" ou "pond" fora do personagem
+	local bestFallbackPos = nil
+	local bestFallbackLabel = nil
+	local bestFallbackDist = math.huge
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if not isCharacterPart(obj, char) then
+			local lower = string.lower(obj.Name)
+			if lower == "dock" or lower == "pond" then
+				local pos = extractPosition(obj)
+				if pos then
+					local candidate = pos + heightOffset
+					if not refPos then
+						return candidate, obj.Name
+					end
+					local d = (candidate - refPos).Magnitude
+					if d < bestFallbackDist then
+						bestFallbackDist = d
+						bestFallbackPos = candidate
+						bestFallbackLabel = obj.Name
+					end
+				end
+			end
+		end
 	end
 
-	local fullText = table.concat(lines, "\n---\n")
-	lastReport = fullText
-	resultText.Text = fullText
+	if bestFallbackPos then
+		return bestFallbackPos, bestFallbackLabel
+	end
 
-	local textBounds = resultText.TextBounds.Y + 12
-	resultText.Size = UDim2.new(1, -8, 0, math.max(100, textBounds))
-	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, math.max(100, textBounds))
+	-- 3) Se não houver Dock/Pond no workspace, mantém posição já detectada anteriormente
+	if currentTargetPos then
+		return currentTargetPos, activeSource
+	end
+
+	return nil, "Não encontrado"
 end
 
-scanBtn.MouseButton1Click:Connect(runScan)
+local function teleportIfNeeded(targetPos)
+	local char = player.Character or player.CharacterAdded:Wait()
+	local root = char:WaitForChild("HumanoidRootPart")
+	local dist = (root.Position - targetPos).Magnitude
+	if dist > maxDistance then
+		updateUI("Teleportando...", Color3.fromRGB(130, 195, 255))
+		root.CFrame = CFrame.new(targetPos)
+		task.wait(0.5)
+	end
+end
 
-copyBtn.MouseButton1Click:Connect(function()
-	if lastReport ~= "" and setclipboard then
-		setclipboard(lastReport)
-		copyBtn.Text = "Copiado!"
+-- Detector automático contínuo em background
+task.spawn(function()
+	while not isDestroyed and screenGui.Parent do
+		local pos, source = resolveTargetAutomatically()
+		if pos then
+			currentTargetPos = pos
+			activeSource = source
+		else
+			currentTargetPos = nil
+			activeSource = source
+		end
 		task.wait(1)
-		copyBtn.Text = "Copiar"
 	end
 end)
 
-closeBtn.MouseButton1Click:Connect(function()
-	screenGui:Destroy()
+-- Loop de pesca automático assim que o destino existe
+task.spawn(function()
+	task.wait(0.5)
+	while not isDestroyed and screenGui.Parent do
+		local pos, source = resolveTargetAutomatically()
+		if pos then
+			currentTargetPos = pos
+			activeSource = source
+		end
+
+		if not currentTargetPos then
+			updateUI("Aguardando Dock/Plot...", Color3.fromRGB(255, 195, 110))
+			task.wait(1)
+			continue
+		end
+
+		teleportIfNeeded(currentTargetPos)
+		if isDestroyed then break end
+
+		updateUI("Lançando vara (fishCast)...", Color3.fromRGB(255, 220, 120))
+		pcall(function()
+			actionRemote:InvokeServer("fishCast")
+		end)
+
+		for s = 5, 1, -1 do
+			if isDestroyed then break end
+			updateUI(string.format("Aguardando peixe (%ds)...", s), Color3.fromRGB(210, 220, 235))
+			task.wait(1)
+		end
+
+		if isDestroyed then break end
+
+		updateUI("Recolhendo (fishReel)...", Color3.fromRGB(130, 235, 175))
+		pcall(function()
+			actionRemote:InvokeServer("fishReel")
+		end)
+
+		cycleCount += 1
+		updateUI("Ciclo concluído", Color3.fromRGB(150, 240, 180))
+		task.wait(0.5)
+	end
 end)
