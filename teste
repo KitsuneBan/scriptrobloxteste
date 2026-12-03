@@ -1,6 +1,5 @@
--- FoxScripts | PlaceId: 79496881832552 | JobId: 0ceb74cc-216a-4962-8e9e-05f88db36dfd
--- Menu moderno translúcido com abas separadas focadas nas propriedades do jogador,
--- benefícios/boosts, recursos do mapa e remotes.
+-- FoxScripts Mobile | PlaceId: 79496881832552 | JobId: 0ceb74cc-216a-4962-8e9e-05f88db36dfd
+-- Menu translúcido responsivo para celular com abas separadas, detecção de tipo e edição rápida.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,68 +11,84 @@ local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local GUI_NAME = "FoxScripts_Menu_79496881832552"
+local GUI_NAME = "FoxScripts_Mobile_79496881832552"
 if playerGui:FindFirstChild(GUI_NAME) then
 	playerGui[GUI_NAME]:Destroy()
 end
 
 --------------------------------------------------------------------------------
--- PROPRIEDADES & ATRIBUTOS MAPEADOS DO DUMP
+-- ESQUEMA DO DUMP (VIP, BOOSTS, RARE EGGS & DEMAIS ATRIBUTOS)
 --------------------------------------------------------------------------------
-local PLAYER_ATTR_KEYS = {
-	"@Plot",
-	"@GiftsOff",
-	"@HenIncome",
-	"@RareEggs",
-	"@Friends",
-	"@VIP",
-	"@Title",
-	"@InGroup",
-	"@Boost_cash2x",
-	"@Boost_instantBake",
-	"@Boost_streakSaver",
-	"@Income",
+local TARGET_PROPS = {
+	{ key = "@VIP", label = "VIP", defaultVal = false, expectedType = "boolean" },
+	{ key = "@Boost_cash2x", label = "Boost Cash 2x", defaultVal = 0, expectedType = "number" },
+	{ key = "@Boost_instantBake", label = "Boost Instant Bake", defaultVal = 0, expectedType = "number" },
+	{ key = "@Boost_streakSaver", label = "Boost Streak Saver", defaultVal = 0, expectedType = "number" },
+	{ key = "@RareEggs", label = "Rare Eggs", defaultVal = 3, expectedType = "number" },
 }
 
-local CHAR_ATTR_KEYS = {
-	"@CarryCrops",
-	"@CarryEggs",
-	"@CarryCrop",
+local EXTRA_PLAYER_ATTRS = {
+	{ key = "@Plot", defaultVal = "Plot1", expectedType = "string" },
+	{ key = "@GiftsOff", defaultVal = false, expectedType = "boolean" },
+	{ key = "@HenIncome", defaultVal = 1.6600000000000006, expectedType = "number" },
+	{ key = "@Friends", defaultVal = 0, expectedType = "number" },
+	{ key = "@Title", defaultVal = "feastHelper", expectedType = "string" },
+	{ key = "@InGroup", defaultVal = true, expectedType = "boolean" },
+	{ key = "@Income", defaultVal = 672103.28, expectedType = "number" },
 }
 
-local DUMP_DEFAULTS = {
-	Player = {
-		["@Plot"] = "Plot1",
-		["@GiftsOff"] = false,
-		["@HenIncome"] = 1.6600000000000006,
-		["@RareEggs"] = 3,
-		["@Friends"] = 0,
-		["@VIP"] = false,
-		["@Title"] = "feastHelper",
-		["@InGroup"] = true,
-		["@Boost_cash2x"] = 0,
-		["@Boost_instantBake"] = 0,
-		["@Boost_streakSaver"] = 0,
-		["@Income"] = 672103.28,
-	},
-	Char = {
-		["@CarryCrops"] = 0,
-		["@CarryEggs"] = 0,
-		["@CarryCrop"] = "",
-	},
-	Humanoid = {
-		WalkSpeed = 22,
-		JumpPower = 50,
-		JumpHeight = 7.199999809265137,
-		HipHeight = 2.5020039081573486,
-		Health = 100,
-		MaxHealth = 100,
-	},
-	SpawnCFrame = CFrame.new(-222.0, 4.6, 267.0),
+local EXTRA_CHAR_ATTRS = {
+	{ key = "@CarryCrops", defaultVal = 0, expectedType = "number" },
+	{ key = "@CarryEggs", defaultVal = 0, expectedType = "number" },
+	{ key = "@CarryCrop", defaultVal = "", expectedType = "string" },
 }
+
+local SPAWN_CFRAME = CFrame.new(-222.0, 4.6, 267.0)
 
 --------------------------------------------------------------------------------
--- FUNÇÕES AUXILIARES
+-- DETECÇÃO DE TIPO E CONVERSÃO
+--------------------------------------------------------------------------------
+local function inspectAttribute(inst, key, fallbackVal, expectedType)
+	local raw = inst and inst:GetAttribute(key)
+	if raw ~= nil then
+		return raw, typeof(raw), true
+	end
+	return fallbackVal, expectedType or typeof(fallbackVal), false
+end
+
+local function parseByType(rawText, currentType)
+	local trimmed = tostring(rawText or ""):match("^%s*(.-)%s*$")
+	if currentType == "boolean" then
+		local lower = string.lower(trimmed)
+		if lower == "true" or lower == "1" or lower == "sim" or lower == "on" then
+			return true, nil
+		elseif lower == "false" or lower == "0" or lower == "nao" or lower == "não" or lower == "off" then
+			return false, nil
+		end
+		return nil, "Use true/false ou 1/0"
+	elseif currentType == "number" then
+		local num = tonumber((trimmed:gsub(",", ".")))
+		if num ~= nil then
+			return num, nil
+		end
+		return nil, "Número inválido"
+	else
+		return trimmed, nil
+	end
+end
+
+local function formatValue(val)
+	if typeof(val) == "number" then
+		if math.floor(val) == val then
+			return tostring(math.floor(val))
+		end
+		return string.format("%.4f", val):gsub("0+$", ""):gsub("%.$", "")
+	end
+	return tostring(val)
+end
+
+--------------------------------------------------------------------------------
+-- UTILITÁRIOS DE JOGO
 --------------------------------------------------------------------------------
 local RemotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
 
@@ -99,17 +114,7 @@ local function getHumanoid()
 	return char and char:FindFirstChildOfClass("Humanoid")
 end
 
-local function getAttrOrDefault(inst, attrName, fallback)
-	if inst then
-		local val = inst:GetAttribute(attrName)
-		if val ~= nil then
-			return val
-		end
-	end
-	return fallback
-end
-
-local function getTargetPosition(instance)
+local function getTargetPos(instance)
 	if not instance then return nil end
 	if instance:IsA("BasePart") then
 		return instance.Position + Vector3.new(0, 4, 0)
@@ -126,20 +131,17 @@ local function getTargetPosition(instance)
 		end
 	end
 	local part = instance:FindFirstChildWhichIsA("BasePart", true)
-	if part then
-		return part.Position + Vector3.new(0, 4, 0)
-	end
-	return nil
+	return part and (part.Position + Vector3.new(0, 4, 0)) or nil
 end
 
-local function teleportTo(instanceOrCFrame)
+local function teleportTo(target)
 	local root = getRootPart()
 	if not root then return false end
-	if typeof(instanceOrCFrame) == "CFrame" then
-		root.CFrame = instanceOrCFrame
+	if typeof(target) == "CFrame" then
+		root.CFrame = target
 		return true
 	end
-	local pos = getTargetPosition(instanceOrCFrame)
+	local pos = getTargetPos(target)
 	if pos then
 		root.CFrame = CFrame.new(pos)
 		return true
@@ -147,139 +149,134 @@ local function teleportTo(instanceOrCFrame)
 	return false
 end
 
-local function firePromptsInRange(radius)
+local function firePrompts(radius)
 	radius = radius or 30
 	local root = getRootPart()
 	if not root then return 0 end
-	local triggered = 0
+	local count = 0
 	for _, obj in ipairs(Workspace:GetDescendants()) do
 		if obj:IsA("ProximityPrompt") and obj.Enabled then
-			local pos = getTargetPosition(obj)
+			local pos = getTargetPos(obj)
 			if pos and (pos - root.Position).Magnitude <= radius then
-				pcall(function()
-					fireproximityprompt(obj)
-				end)
-				triggered += 1
+				pcall(function() fireproximityprompt(obj) end)
+				count += 1
 			end
 		end
 	end
-	return triggered
+	return count
 end
 
-local function findNearestResource(nameList)
+local function findNearest(names)
 	local root = getRootPart()
-	if not root then return nil end
-	local bestObj, bestDist = nil, math.huge
+	if not root then return nil, nil end
+	local best, bestDist = nil, math.huge
 	for _, desc in ipairs(Workspace:GetDescendants()) do
-		for _, targetName in ipairs(nameList) do
-			if desc.Name == targetName then
-				local pos = getTargetPosition(desc)
+		for _, n in ipairs(names) do
+			if desc.Name == n then
+				local pos = getTargetPos(desc)
 				if pos then
 					local d = (pos - root.Position).Magnitude
 					if d < bestDist then
 						bestDist = d
-						bestObj = desc
+						best = desc
 					end
 				end
 			end
 		end
 	end
-	return bestObj, bestDist
+	return best, bestDist
 end
 
 --------------------------------------------------------------------------------
--- UI TRANSLÚCIDA MODERNA — FOXSCRIPTS
+-- UI TRANSLÚCIDA RESPONSIVA PARA MOBILE — FOXSCRIPTS
 --------------------------------------------------------------------------------
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = GUI_NAME
 screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
-local reopenBtn = Instance.new("TextButton")
-reopenBtn.Name = "FoxScriptsReopen"
-reopenBtn.Size = UDim2.new(0, 146, 0, 34)
-reopenBtn.Position = UDim2.new(0, 16, 0.5, -17)
-reopenBtn.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
-reopenBtn.BackgroundTransparency = 0.25
-reopenBtn.Text = "🦊 FoxScripts"
-reopenBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
-reopenBtn.Font = Enum.Font.GothamBold
-reopenBtn.TextSize = 13
-reopenBtn.Visible = false
-reopenBtn.Parent = screenGui
-Instance.new("UICorner", reopenBtn).CornerRadius = UDim.new(0, 8)
-local reopenStroke = Instance.new("UIStroke", reopenBtn)
-reopenStroke.Color = Color3.fromRGB(115, 165, 255)
-reopenStroke.Transparency = 0.5
+-- Botão flutuante sempre acessível no topo esquerdo (ideal para toque no celular)
+local floatBtn = Instance.new("TextButton")
+floatBtn.Name = "FoxScriptsFloatBtn"
+floatBtn.Size = UDim2.new(0, 118, 0, 32)
+floatBtn.Position = UDim2.new(0, 12, 0, 12)
+floatBtn.BackgroundColor3 = Color3.fromRGB(22, 27, 39)
+floatBtn.BackgroundTransparency = 0.2
+floatBtn.Text = "🦊 FoxScripts"
+floatBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
+floatBtn.Font = Enum.Font.GothamBold
+floatBtn.TextSize = 12
+floatBtn.ZIndex = 20
+floatBtn.Parent = screenGui
+Instance.new("UICorner", floatBtn).CornerRadius = UDim.new(0, 8)
+local fStroke = Instance.new("UIStroke", floatBtn)
+fStroke.Color = Color3.fromRGB(120, 170, 255)
+fStroke.Transparency = 0.45
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "FoxScriptsMain"
-mainFrame.Size = UDim2.new(0, 660, 0, 425)
-mainFrame.Position = UDim2.new(0.5, -330, 0.5, -212)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.Position = UDim2.new(0.5, 0, 0.52, 0)
+mainFrame.Size = UDim2.new(0.92, 0, 0.80, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 18, 25)
-mainFrame.BackgroundTransparency = 0.26
+mainFrame.BackgroundTransparency = 0.24
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
+mainFrame.Visible = true
 mainFrame.Parent = screenGui
-Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+
+local sizeConstraint = Instance.new("UISizeConstraint", mainFrame)
+sizeConstraint.MinSize = Vector2.new(310, 240)
+sizeConstraint.MaxSize = Vector2.new(680, 430)
 
 local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Color = Color3.fromRGB(130, 175, 255)
-mainStroke.Transparency = 0.62
+mainStroke.Transparency = 0.6
 mainStroke.Thickness = 1.2
 
-local gradient = Instance.new("UIGradient", mainFrame)
-gradient.Color = ColorSequence.new{
+local grad = Instance.new("UIGradient", mainFrame)
+grad.Color = ColorSequence.new{
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(30, 37, 54)),
 	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 15, 22))
 }
-gradient.Rotation = 35
+grad.Rotation = 35
 
 local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 46)
+header.Size = UDim2.new(1, 0, 0, 40)
 header.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 header.BackgroundTransparency = 0.94
 header.BorderSizePixel = 0
 header.Parent = mainFrame
-Instance.new("UICorner", header).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, -110, 0, 20)
-titleLbl.Position = UDim2.new(0, 16, 0, 5)
+titleLbl.Size = UDim2.new(1, -82, 1, 0)
+titleLbl.Position = UDim2.new(0, 12, 0, 0)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "FoxScripts  •  Place 79496881832552"
+titleLbl.Text = "FoxScripts • 79496881832552"
 titleLbl.TextColor3 = Color3.fromRGB(245, 248, 255)
 titleLbl.Font = Enum.Font.GothamBold
-titleLbl.TextSize = 15
+titleLbl.TextSize = 13
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 titleLbl.Parent = header
 
-local subtitleLbl = Instance.new("TextLabel")
-subtitleLbl.Size = UDim2.new(1, -110, 0, 14)
-subtitleLbl.Position = UDim2.new(0, 16, 0, 26)
-subtitleLbl.BackgroundTransparency = 1
-subtitleLbl.Text = "User: KitsuneBann (7767176159)  •  [RightShift] Minimizar"
-subtitleLbl.TextColor3 = Color3.fromRGB(160, 178, 215)
-subtitleLbl.Font = Enum.Font.Gotham
-subtitleLbl.TextSize = 10
-subtitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-subtitleLbl.Parent = header
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.new(0, 28, 0, 28)
+hideBtn.Position = UDim2.new(1, -36, 0.5, -14)
+hideBtn.BackgroundColor3 = Color3.fromRGB(255, 95, 110)
+hideBtn.BackgroundTransparency = 0.55
+hideBtn.Text = "X"
+hideBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.TextSize = 12
+hideBtn.Parent = header
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 7)
 
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 30, 0, 30)
-minBtn.Position = UDim2.new(1, -40, 0.5, -15)
-minBtn.BackgroundColor3 = Color3.fromRGB(255, 95, 110)
-minBtn.BackgroundTransparency = 0.65
-minBtn.Text = "—"
-minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 14
-minBtn.Parent = header
-Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 8)
-
--- Arrastar janela
+-- Arrastar pelo cabeçalho (suporta mouse e toque)
 do
 	local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
 	header.InputBegan:Connect(function(input)
@@ -288,9 +285,7 @@ do
 			dragStart = input.Position
 			startPos = mainFrame.Position
 			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
 			end)
 		end
 	end)
@@ -310,49 +305,71 @@ do
 	end)
 end
 
-local function toggleMenu(visible)
-	mainFrame.Visible = visible
-	reopenBtn.Visible = not visible
+local function setMenuOpen(open)
+	mainFrame.Visible = open
+	floatBtn.Text = open and "🦊 Ocultar" or "🦊 FoxScripts"
 end
 
-minBtn.MouseButton1Click:Connect(function() toggleMenu(false) end)
-reopenBtn.MouseButton1Click:Connect(function() toggleMenu(true) end)
-UserInputService.InputBegan:Connect(function(input, gp)
-	if not gp and input.KeyCode == Enum.KeyCode.RightShift then
-		toggleMenu(not mainFrame.Visible)
-	end
+floatBtn.MouseButton1Click:Connect(function()
+	setMenuOpen(not mainFrame.Visible)
 end)
 
+hideBtn.MouseButton1Click:Connect(function()
+	setMenuOpen(false)
+end)
+
+-- Barra de abas adaptativa (lateral em telas largas, superior em telas estreitas de celular)
 local tabBar = Instance.new("ScrollingFrame")
-tabBar.Size = UDim2.new(0, 166, 1, -60)
-tabBar.Position = UDim2.new(0, 10, 0, 52)
 tabBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 tabBar.BackgroundTransparency = 0.95
 tabBar.BorderSizePixel = 0
 tabBar.ScrollBarThickness = 3
 tabBar.CanvasSize = UDim2.new(0, 0, 0, 0)
-tabBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
 tabBar.Parent = mainFrame
-Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 10)
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 9)
 
-local tabList = Instance.new("UIListLayout", tabBar)
-tabList.Padding = UDim.new(0, 6)
-tabList.SortOrder = Enum.SortOrder.LayoutOrder
+local tabLayout = Instance.new("UIListLayout", tabBar)
+tabLayout.Padding = UDim.new(0, 5)
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local tabPad = Instance.new("UIPadding", tabBar)
-tabPad.PaddingTop = UDim.new(0, 8)
-tabPad.PaddingBottom = UDim.new(0, 8)
-tabPad.PaddingLeft = UDim.new(0, 8)
-tabPad.PaddingRight = UDim.new(0, 8)
+tabPad.PaddingTop = UDim.new(0, 6)
+tabPad.PaddingBottom = UDim.new(0, 6)
+tabPad.PaddingLeft = UDim.new(0, 6)
+tabPad.PaddingRight = UDim.new(0, 6)
 
 local contentArea = Instance.new("Frame")
-contentArea.Size = UDim2.new(1, -192, 1, -60)
-contentArea.Position = UDim2.new(0, 182, 0, 52)
 contentArea.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 contentArea.BackgroundTransparency = 0.96
 contentArea.BorderSizePixel = 0
 contentArea.Parent = mainFrame
-Instance.new("UICorner", contentArea).CornerRadius = UDim.new(0, 10)
+Instance.new("UICorner", contentArea).CornerRadius = UDim.new(0, 9)
+
+local function applyResponsiveLayout()
+	local w = mainFrame.AbsoluteSize.X
+	if w < 500 then
+		-- Modo retrato / celular estreito: abas no topo, conteúdo embaixo
+		tabLayout.FillDirection = Enum.FillDirection.Horizontal
+		tabBar.AutomaticCanvasSize = Enum.AutomaticSize.X
+		tabBar.Size = UDim2.new(1, -16, 0, 42)
+		tabBar.Position = UDim2.new(0, 8, 0, 46)
+
+		contentArea.Size = UDim2.new(1, -16, 1, -96)
+		contentArea.Position = UDim2.new(0, 8, 0, 92)
+	else
+		-- Modo paisagem / tablet / PC: abas na esquerda
+		tabLayout.FillDirection = Enum.FillDirection.Vertical
+		tabBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		tabBar.Size = UDim2.new(0, 152, 1, -54)
+		tabBar.Position = UDim2.new(0, 8, 0, 46)
+
+		contentArea.Size = UDim2.new(1, -172, 1, -54)
+		contentArea.Position = UDim2.new(0, 166, 0, 46)
+	end
+end
+
+mainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyResponsiveLayout)
+applyResponsiveLayout()
 
 --------------------------------------------------------------------------------
 -- CONSTRUTORES DE COMPONENTES
@@ -362,17 +379,27 @@ local tabs = {}
 local function createTab(name, icon, order)
 	local btn = Instance.new("TextButton")
 	btn.LayoutOrder = order
-	btn.Size = UDim2.new(1, 0, 0, 36)
+	btn.Size = UDim2.new(0, 118, 0, 30)
 	btn.BackgroundColor3 = Color3.fromRGB(95, 140, 255)
 	btn.BackgroundTransparency = 0.92
-	btn.Text = icon .. "  " .. name
+	btn.Text = icon .. " " .. name
 	btn.TextColor3 = Color3.fromRGB(185, 200, 235)
 	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 12
-	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.TextSize = 11
 	btn.Parent = tabBar
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-	Instance.new("UIPadding", btn).PaddingLeft = UDim.new(0, 10)
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+
+	local function syncTabBtnSize()
+		if mainFrame.AbsoluteSize.X < 500 then
+			btn.Size = UDim2.new(0, 116, 0, 30)
+			btn.TextXAlignment = Enum.TextXAlignment.Center
+		else
+			btn.Size = UDim2.new(1, 0, 0, 32)
+			btn.TextXAlignment = Enum.TextXAlignment.Left
+		end
+	end
+	mainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncTabBtnSize)
+	syncTabBtnSize()
 
 	local page = Instance.new("ScrollingFrame")
 	page.Size = UDim2.new(1, 0, 1, 0)
@@ -389,10 +416,10 @@ local function createTab(name, icon, order)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 	local pad = Instance.new("UIPadding", page)
-	pad.PaddingTop = UDim.new(0, 10)
+	pad.PaddingTop = UDim.new(0, 8)
 	pad.PaddingBottom = UDim.new(0, 12)
-	pad.PaddingLeft = UDim.new(0, 10)
-	pad.PaddingRight = UDim.new(0, 10)
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
 
 	tabs[name] = { button = btn, page = page }
 
@@ -400,7 +427,7 @@ local function createTab(name, icon, order)
 		for tName, data in pairs(tabs) do
 			local active = (tName == name)
 			data.page.Visible = active
-			TweenService:Create(data.button, TweenInfo.new(0.15), {
+			TweenService:Create(data.button, TweenInfo.new(0.14), {
 				BackgroundTransparency = active and 0.32 or 0.92,
 				TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 200, 235)
 			}):Play()
@@ -413,49 +440,62 @@ end
 local function addSection(parent, title, order)
 	local lbl = Instance.new("TextLabel")
 	lbl.LayoutOrder = order
-	lbl.Size = UDim2.new(1, 0, 0, 20)
+	lbl.Size = UDim2.new(1, 0, 0, 18)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = string.upper(title)
 	lbl.TextColor3 = Color3.fromRGB(130, 170, 255)
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 11
+	lbl.TextSize = 10
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Parent = parent
 	return lbl
 end
 
-local function addStatRow(parent, labelText, initialValue, order)
+local function addStatRow(parent, keyText, typeText, valText, order)
 	local row = Instance.new("Frame")
 	row.LayoutOrder = order
-	row.Size = UDim2.new(1, 0, 0, 32)
+	row.Size = UDim2.new(1, 0, 0, 30)
 	row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	row.BackgroundTransparency = 0.94
 	row.Parent = parent
 	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
 
 	local kLbl = Instance.new("TextLabel")
-	kLbl.Size = UDim2.new(0.46, -10, 1, 0)
-	kLbl.Position = UDim2.new(0, 10, 0, 0)
+	kLbl.Size = UDim2.new(0.42, -6, 1, 0)
+	kLbl.Position = UDim2.new(0, 8, 0, 0)
 	kLbl.BackgroundTransparency = 1
-	kLbl.Text = labelText
-	kLbl.TextColor3 = Color3.fromRGB(165, 182, 220)
+	kLbl.Text = keyText
+	kLbl.TextColor3 = Color3.fromRGB(170, 188, 225)
 	kLbl.Font = Enum.Font.GothamSemibold
-	kLbl.TextSize = 11
+	kLbl.TextSize = 10
 	kLbl.TextXAlignment = Enum.TextXAlignment.Left
+	kLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	kLbl.Parent = row
 
+	local tLbl = Instance.new("TextLabel")
+	tLbl.Size = UDim2.new(0.22, 0, 1, 0)
+	tLbl.Position = UDim2.new(0.42, 0, 0, 0)
+	tLbl.BackgroundTransparency = 1
+	tLbl.Text = "[" .. tostring(typeText) .. "]"
+	tLbl.TextColor3 = Color3.fromRGB(125, 210, 255)
+	tLbl.Font = Enum.Font.GothamBold
+	tLbl.TextSize = 9
+	tLbl.TextXAlignment = Enum.TextXAlignment.Center
+	tLbl.Parent = row
+
 	local vLbl = Instance.new("TextLabel")
-	vLbl.Size = UDim2.new(0.54, -10, 1, 0)
-	vLbl.Position = UDim2.new(0.46, 0, 0, 0)
+	vLbl.Size = UDim2.new(0.36, -8, 1, 0)
+	vLbl.Position = UDim2.new(0.64, 0, 0, 0)
 	vLbl.BackgroundTransparency = 1
-	vLbl.Text = tostring(initialValue)
-	vLbl.TextColor3 = Color3.fromRGB(242, 246, 255)
+	vLbl.Text = tostring(valText)
+	vLbl.TextColor3 = Color3.fromRGB(245, 248, 255)
 	vLbl.Font = Enum.Font.GothamBold
-	vLbl.TextSize = 11
+	vLbl.TextSize = 10
 	vLbl.TextXAlignment = Enum.TextXAlignment.Right
+	vLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	vLbl.Parent = row
 
-	return vLbl
+	return tLbl, vLbl
 end
 
 local function addButton(parent, title, detail, order, onClick)
@@ -467,30 +507,32 @@ local function addButton(parent, title, detail, order, onClick)
 	btn.Text = ""
 	btn.Parent = parent
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-	local stroke = Instance.new("UIStroke", btn)
-	stroke.Color = Color3.fromRGB(130, 170, 255)
-	stroke.Transparency = 0.65
+	local s = Instance.new("UIStroke", btn)
+	s.Color = Color3.fromRGB(130, 170, 255)
+	s.Transparency = 0.65
 
 	local t1 = Instance.new("TextLabel")
-	t1.Size = UDim2.new(1, -16, 0, 18)
-	t1.Position = UDim2.new(0, 10, 0, 4)
+	t1.Size = UDim2.new(1, -14, 0, 17)
+	t1.Position = UDim2.new(0, 8, 0, 4)
 	t1.BackgroundTransparency = 1
 	t1.Text = title
 	t1.TextColor3 = Color3.fromRGB(245, 248, 255)
 	t1.Font = Enum.Font.GothamSemibold
-	t1.TextSize = 12
+	t1.TextSize = 11
 	t1.TextXAlignment = Enum.TextXAlignment.Left
+	t1.TextTruncate = Enum.TextTruncate.AtEnd
 	t1.Parent = btn
 
 	local t2 = Instance.new("TextLabel")
-	t2.Size = UDim2.new(1, -16, 0, 14)
-	t2.Position = UDim2.new(0, 10, 0, 21)
+	t2.Size = UDim2.new(1, -14, 0, 14)
+	t2.Position = UDim2.new(0, 8, 0, 20)
 	t2.BackgroundTransparency = 1
 	t2.Text = detail or ""
 	t2.TextColor3 = Color3.fromRGB(175, 192, 228)
 	t2.Font = Enum.Font.Gotham
-	t2.TextSize = 10
+	t2.TextSize = 9
 	t2.TextXAlignment = Enum.TextXAlignment.Left
+	t2.TextTruncate = Enum.TextTruncate.AtEnd
 	t2.Parent = btn
 
 	btn.MouseButton1Click:Connect(function()
@@ -506,230 +548,249 @@ local function addButton(parent, title, detail, order, onClick)
 	return btn, t1, t2
 end
 
-local function addToggle(parent, label, initial, order, onToggle)
-	local active = initial or false
-	local row = Instance.new("TextButton")
-	row.LayoutOrder = order
-	row.Size = UDim2.new(1, 0, 0, 36)
-	row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	row.BackgroundTransparency = 0.94
-	row.Text = ""
-	row.Parent = parent
-	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+local function addMobileEditorCard(parent, item, order)
+	local card = Instance.new("Frame")
+	card.LayoutOrder = order
+	card.Size = UDim2.new(1, 0, 0, 82)
+	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	card.BackgroundTransparency = 0.94
+	card.Parent = parent
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+	local stroke = Instance.new("UIStroke", card)
+	stroke.Color = Color3.fromRGB(135, 175, 255)
+	stroke.Transparency = 0.78
 
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -66, 1, 0)
-	lbl.Position = UDim2.new(0, 10, 0, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = label
-	lbl.TextColor3 = Color3.fromRGB(238, 243, 255)
-	lbl.Font = Enum.Font.GothamSemibold
-	lbl.TextSize = 12
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Parent = row
+	local curVal, curType = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
 
-	local pill = Instance.new("Frame")
-	pill.Size = UDim2.new(0, 42, 0, 22)
-	pill.Position = UDim2.new(1, -52, 0.5, -11)
-	pill.BackgroundColor3 = active and Color3.fromRGB(70, 195, 130) or Color3.fromRGB(70, 78, 95)
-	pill.Parent = row
-	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+	local topLbl = Instance.new("TextLabel")
+	topLbl.Size = UDim2.new(1, -14, 0, 16)
+	topLbl.Position = UDim2.new(0, 8, 0, 4)
+	topLbl.BackgroundTransparency = 1
+	topLbl.Text = string.format("%s (%s) • [%s]", item.label, item.key, string.upper(curType))
+	topLbl.TextColor3 = Color3.fromRGB(242, 246, 255)
+	topLbl.Font = Enum.Font.GothamBold
+	topLbl.TextSize = 11
+	topLbl.TextXAlignment = Enum.TextXAlignment.Left
+	topLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	topLbl.Parent = card
 
-	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 16, 0, 16)
-	knob.Position = active and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	knob.Parent = pill
-	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+	local statusLbl = Instance.new("TextLabel")
+	statusLbl.Size = UDim2.new(1, -14, 0, 13)
+	statusLbl.Position = UDim2.new(0, 8, 0, 65)
+	statusLbl.BackgroundTransparency = 1
+	statusLbl.Text = "Atual: " .. formatValue(curVal)
+	statusLbl.TextColor3 = Color3.fromRGB(155, 225, 180)
+	statusLbl.Font = Enum.Font.Gotham
+	statusLbl.TextSize = 9
+	statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+	statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	statusLbl.Parent = card
 
-	row.MouseButton1Click:Connect(function()
-		active = not active
-		TweenService:Create(pill, TweenInfo.new(0.15), {
-			BackgroundColor3 = active and Color3.fromRGB(70, 195, 130) or Color3.fromRGB(70, 78, 95)
-		}):Play()
-		TweenService:Create(knob, TweenInfo.new(0.15), {
-			Position = active and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-		}):Play()
-		if onToggle then onToggle(active) end
+	local function applyValue(newVal)
+		pcall(function()
+			player:SetAttribute(item.key, newVal)
+		end)
+		local rState = getRemote("State")
+		if rState and rState:IsA("RemoteEvent") then
+			pcall(function()
+				rState:FireServer(item.key, newVal)
+			end)
+		end
+		statusLbl.TextColor3 = Color3.fromRGB(155, 225, 180)
+		statusLbl.Text = "Salvo: " .. formatValue(newVal) .. " [" .. typeof(newVal) .. "]"
+	end
+
+	-- Linha 1 de controles: campo de edição + botão Aplicar
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(1, -76, 0, 20)
+	box.Position = UDim2.new(0, 8, 0, 21)
+	box.BackgroundColor3 = Color3.fromRGB(20, 25, 36)
+	box.BackgroundTransparency = 0.25
+	box.Text = formatValue(curVal)
+	box.TextColor3 = Color3.fromRGB(255, 255, 255)
+	box.Font = Enum.Font.GothamSemibold
+	box.TextSize = 10
+	box.ClearTextOnFocus = false
+	box.Parent = card
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
+
+	local applyBtn = Instance.new("TextButton")
+	applyBtn.Size = UDim2.new(0, 62, 0, 20)
+	applyBtn.Position = UDim2.new(1, -70, 0, 21)
+	applyBtn.BackgroundColor3 = Color3.fromRGB(52, 115, 215)
+	applyBtn.BackgroundTransparency = 0.3
+	applyBtn.Text = "Aplicar"
+	applyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	applyBtn.Font = Enum.Font.GothamBold
+	applyBtn.TextSize = 10
+	applyBtn.Parent = card
+	Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 5)
+
+	applyBtn.MouseButton1Click:Connect(function()
+		local _, activeType = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
+		local parsed, errMsg = parseByType(box.Text, activeType)
+		if errMsg then
+			statusLbl.TextColor3 = Color3.fromRGB(255, 120, 130)
+			statusLbl.Text = "Erro [" .. activeType .. "]: " .. errMsg
+			return
+		end
+		applyValue(parsed)
 	end)
 
-	return row
+	-- Linha 2 de controles: botões rápidos por tipo
+	local quickBar = Instance.new("Frame")
+	quickBar.Size = UDim2.new(1, -16, 0, 20)
+	quickBar.Position = UDim2.new(0, 8, 0, 43)
+	quickBar.BackgroundTransparency = 1
+	quickBar.Parent = card
+
+	local qLayout = Instance.new("UIListLayout", quickBar)
+	qLayout.FillDirection = Enum.FillDirection.Horizontal
+	qLayout.Padding = UDim.new(0, 6)
+
+	local function addQuickAction(btnLabel, color, fn)
+		local qb = Instance.new("TextButton")
+		qb.Size = UDim2.new(0, 66, 1, 0)
+		qb.BackgroundColor3 = color
+		qb.BackgroundTransparency = 0.35
+		qb.Text = btnLabel
+		qb.TextColor3 = Color3.fromRGB(255, 255, 255)
+		qb.Font = Enum.Font.GothamBold
+		qb.TextSize = 10
+		qb.Parent = quickBar
+		Instance.new("UICorner", qb).CornerRadius = UDim.new(0, 5)
+		qb.MouseButton1Click:Connect(fn)
+	end
+
+	if curType == "boolean" then
+		addQuickAction("TRUE", Color3.fromRGB(55, 155, 105), function()
+			box.Text = "true"
+			applyValue(true)
+		end)
+		addQuickAction("FALSE", Color3.fromRGB(150, 75, 85), function()
+			box.Text = "false"
+			applyValue(false)
+		end)
+	elseif curType == "number" then
+		addQuickAction("-1", Color3.fromRGB(150, 75, 85), function()
+			local v, t = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
+			local nextNum = ((t == "number") and v or 0) - 1
+			box.Text = formatValue(nextNum)
+			applyValue(nextNum)
+		end)
+		addQuickAction("+1", Color3.fromRGB(55, 155, 105), function()
+			local v, t = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
+			local nextNum = ((t == "number") and v or 0) + 1
+			box.Text = formatValue(nextNum)
+			applyValue(nextNum)
+		end)
+		addQuickAction("+10", Color3.fromRGB(65, 115, 195), function()
+			local v, t = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
+			local nextNum = ((t == "number") and v or 0) + 10
+			box.Text = formatValue(nextNum)
+			applyValue(nextNum)
+		end)
+	end
+
+	RunService.Heartbeat:Connect(function()
+		if not card.Parent then return end
+		local liveVal, liveType = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
+		topLbl.Text = string.format("%s (%s) • [%s]", item.label, item.key, string.upper(liveType))
+		if not box:IsFocused() then
+			box.Text = formatValue(liveVal)
+		end
+	end)
 end
 
 --------------------------------------------------------------------------------
--- ABAS DO FOXSCRIPTS
+-- ABAS SEPARADAS
 --------------------------------------------------------------------------------
-local tabProps     = createTab("Propriedades", "🧬", 1)
-local tabBenefits  = createTab("Benefícios", "💎", 2)
+local tabEditor    = createTab("VIP/Boosts", "💎", 1)
+local tabProps     = createTab("Tipos", "🧬", 2)
 local tabResources = createTab("Recursos", "🌱", 3)
-local tabMobility  = createTab("Movimento", "⚡", 4)
+local tabMove      = createTab("Mover", "⚡", 4)
 local tabRemotes   = createTab("Remotes", "🔌", 5)
 
---------------------------------------------------------------------------------
--- ABA 1: TODAS AS PROPRIEDADES DO JOGADOR & CHARACTER
---------------------------------------------------------------------------------
-addSection(tabProps, "Atributos do Player (Dump + Ao Vivo)", 1)
-local attrLabels = {}
-local orderIdx = 2
-for _, key in ipairs(PLAYER_ATTR_KEYS) do
-	local initVal = getAttrOrDefault(player, key, DUMP_DEFAULTS.Player[key])
-	attrLabels[key] = addStatRow(tabProps, key, initVal, orderIdx)
-	orderIdx += 1
-end
+-- Aba 1: Editor VIP, Boosts & RareEggs
+addSection(tabEditor, "VIP (@VIP)", 1)
+addMobileEditorCard(tabEditor, TARGET_PROPS[1], 2)
 
-addSection(tabProps, "Atributos de Carga no Character", orderIdx)
-orderIdx += 1
-for _, key in ipairs(CHAR_ATTR_KEYS) do
-	local initVal = getAttrOrDefault(player.Character, key, DUMP_DEFAULTS.Char[key])
-	attrLabels[key] = addStatRow(tabProps, key, initVal, orderIdx)
-	orderIdx += 1
-end
+addSection(tabEditor, "Boosts (@Boost_*)", 3)
+addMobileEditorCard(tabEditor, TARGET_PROPS[2], 4)
+addMobileEditorCard(tabEditor, TARGET_PROPS[3], 5)
+addMobileEditorCard(tabEditor, TARGET_PROPS[4], 6)
 
-addSection(tabProps, "Propriedades do Humanoid & Root", orderIdx)
-orderIdx += 1
-local humLabels = {
-	WalkSpeed  = addStatRow(tabProps, "WalkSpeed", DUMP_DEFAULTS.Humanoid.WalkSpeed, orderIdx),
-	JumpPower  = addStatRow(tabProps, "JumpPower", DUMP_DEFAULTS.Humanoid.JumpPower, orderIdx + 1),
-	HipHeight  = addStatRow(tabProps, "HipHeight", DUMP_DEFAULTS.Humanoid.HipHeight, orderIdx + 2),
-	Health     = addStatRow(tabProps, "Health / MaxHealth", "100 / 100", orderIdx + 3),
-	Position   = addStatRow(tabProps, "Root Position", "-222.0, 4.6, 267.0", orderIdx + 4),
-}
+addSection(tabEditor, "Rare Eggs (@RareEggs)", 7)
+addMobileEditorCard(tabEditor, TARGET_PROPS[5], 8)
 
---------------------------------------------------------------------------------
--- ABA 2: BENEFÍCIOS & BOOSTS (@Plot, @HenIncome, @RareEggs, @Boost_*, @VIP, @Title)
---------------------------------------------------------------------------------
-addSection(tabBenefits, "Renda, Ovos Raros & Boosts Ativos", 1)
-local bIncomeLbl = addStatRow(tabBenefits, "@Income & @HenIncome", "", 2)
-local bBoostsLbl = addStatRow(tabBenefits, "Boosts (2x / Bake / Streak)", "", 3)
-local bStatusLbl = addStatRow(tabBenefits, "@Plot / @VIP / @Title / @InGroup", "", 4)
-
-addSection(tabBenefits, "Ações de Benefícios & Coleta", 5)
-addButton(tabBenefits, "Ir para o Seu Plot (@Plot)", "Teleporta para o plot atual (padrão: Plot1)", 6, function(_, _, sub)
-	local plotName = tostring(getAttrOrDefault(player, "@Plot", "Plot1"))
-	local target = (Workspace:FindFirstChild("Plots") and Workspace.Plots:FindFirstChild(plotName)) or Workspace:FindFirstChild(plotName, true)
-	sub.Text = teleportTo(target) and ("Teleportado para " .. plotName) or ("Não encontrado: " .. plotName)
-end)
-
-addButton(tabBenefits, "Coletar / Interagir no HenHall & RareEggs", "Vai até HenHall e ativa prompts próximos", 7, function(_, _, sub)
-	local target = Workspace:FindFirstChild("HenHall", true) or Workspace:FindFirstChild("RunAFarmHenHall", true)
-	if teleportTo(target) then
-		task.wait(0.25)
-		local n = firePromptsInRange(35)
-		sub.Text = "HenHall visitado | Prompts acionados: " .. tostring(n)
-	else
-		sub.Text = "HenHall não encontrado no Workspace"
-	end
-end)
-
-addButton(tabBenefits, "Ir para HarvestFeast (@Title: feastHelper)", "Teleporta para HarvestFeast / FeastPrompt", 8, function(_, _, sub)
-	local target = Workspace:FindFirstChild("HarvestFeast", true) or Workspace:FindFirstChild("FeastHost", true)
-	if teleportTo(target) then
-		task.wait(0.2)
-		firePromptsInRange(30)
-		sub.Text = "Teleportado para HarvestFeast"
-	else
-		sub.Text = "HarvestFeast não encontrado"
-	end
-end)
-
-addButton(tabBenefits, "Simular / Testar Boosts Localmente", "Aplica valores de teste locais se aceitos pelo cliente", 9, function(_, _, sub)
+addButton(tabEditor, "Ativar VIP + Boosts (1) + 5 RareEggs", "Aplica @VIP=true, boosts=1 e @RareEggs=5", 9, function(_, _, sub)
 	pcall(function()
+		player:SetAttribute("@VIP", true)
 		player:SetAttribute("@Boost_cash2x", 1)
 		player:SetAttribute("@Boost_instantBake", 1)
 		player:SetAttribute("@Boost_streakSaver", 1)
+		player:SetAttribute("@RareEggs", 5)
 	end)
-	sub.Text = "Atributos locais de boost testados (servidor valida economia real)"
+	sub.Text = "Aplicado: VIP=true | Boosts=1 | RareEggs=5"
 end)
 
---------------------------------------------------------------------------------
--- ABA 3: RECURSOS DO JOGO (COLHEITAS, OVOS, MINÉRIOS, ÓLEO, PESCA, ANIMAIS, DRONES)
---------------------------------------------------------------------------------
-addSection(tabResources, "Recursos Naturais, Fazenda & Produção", 1)
+-- Aba 2: Tipos & Valores de Todas as Propriedades
+addSection(tabProps, "Player Atributos", 1)
+local statRefs = {}
+local idxOrder = 2
+local mergedPlayer = {}
+for _, p in ipairs(TARGET_PROPS) do table.insert(mergedPlayer, p) end
+for _, p in ipairs(EXTRA_PLAYER_ATTRS) do table.insert(mergedPlayer, p) end
 
-local resourceGroups = {
-	{
-		title = "Colheitas & Estufas (@CarryCrops)",
-		detail = "Busca Crop_*_Ripe, Produce_*, Fields ou Greenhouses",
-		targets = { "Crop_Pumpkin_Ripe", "Crop_Corn_Ripe", "Crop_Wheat_Ripe", "Crop_Carrot_Ripe", "Crop_Potato_Ripe", "Fields", "Greenhouse1" },
-	},
-	{
-		title = "Ovos & Galinheiros (@CarryEggs / @RareEggs)",
-		detail = "Busca RareEgg, GoldenEgg, Egg ou Coop1..4",
-		targets = { "RareEgg", "GoldenEgg", "Egg", "Coop1", "Coop2", "Coop3", "Coop4" },
-	},
-	{
-		title = "Minérios, Fornalha & Rigs",
-		detail = "Busca Ore_Chunk, Ore_Crystal, Ore_Nugget, Smelter ou MineShaft",
-		targets = { "Ore_Chunk", "Ore_Crystal", "Ore_Nugget", "Ore_Rock", "Smelter", "MineShaft" },
-	},
-	{
-		title = "Óleo, Pumpjacks & Refinaria",
-		detail = "Busca Oil_Barrel, Oil_Tank, Pumpjack1 ou Refinery",
-		targets = { "Oil_Barrel", "Oil_Tank", "Pumpjack1", "Refinery", "OilField" },
-	},
-	{
-		title = "Pesca & AutoFisher",
-		detail = "Busca FishZone, CastFrom, AutoFisher ou Dock",
-		targets = { "FishZone", "CastFrom", "AutoFisher", "Dock" },
-	},
-	{
-		title = "Animais (Cabras, Porcos, Vacas, Ovelhas, Cavalos)",
-		detail = "Busca Produce_GoatMilk, Produce_Truffle, Pens ou Ranch",
-		targets = { "Produce_GoatMilk", "Produce_Truffle", "Goat1", "Pig1", "Cow1", "Sheep1", "Ranch" },
-	},
-	{
-		title = "Drones, Trem & Entrega",
-		detail = "Busca DronePort, Drone_Plot1_1, Warehouse ou DropOff",
-		targets = { "DronePort", "Drone_Plot1_1", "DropOff", "Warehouse" },
-	},
-}
-
-local resOrder = 2
-for _, grp in ipairs(resourceGroups) do
-	addButton(tabResources, grp.title, grp.detail, resOrder, function(_, _, sub)
-		local obj, dist = findNearestResource(grp.targets)
-		if obj and teleportTo(obj) then
-			task.wait(0.2)
-			local pCount = firePromptsInRange(30)
-			sub.Text = string.format("TP: %s (%.0fm) | Prompts: %d", obj.Name, dist or 0, pCount)
-		else
-			sub.Text = "Nenhum alvo encontrado no Workspace atual"
-		end
-	end)
-	resOrder += 1
+for _, item in ipairs(mergedPlayer) do
+	local v, t = inspectAttribute(player, item.key, item.defaultVal, item.expectedType)
+	local tLbl, vLbl = addStatRow(tabProps, item.key, t, formatValue(v), idxOrder)
+	statRefs[item.key] = { typeLbl = tLbl, valLbl = vLbl, item = item }
+	idxOrder += 1
 end
 
-addButton(tabResources, "Auto-Disparar Prompts Próximos (30m)", "Aciona ProximityPrompts ao redor para coletar/interagir", resOrder, function(_, _, sub)
-	local count = firePromptsInRange(30)
-	sub.Text = "Prompts acionados agora: " .. tostring(count)
-end)
+addSection(tabProps, "Character Atributos", idxOrder)
+idxOrder += 1
+local charRefs = {}
+for _, item in ipairs(EXTRA_CHAR_ATTRS) do
+	local v, t = inspectAttribute(player.Character, item.key, item.defaultVal, item.expectedType)
+	local tLbl, vLbl = addStatRow(tabProps, item.key, t, formatValue(v), idxOrder)
+	charRefs[item.key] = { typeLbl = tLbl, valLbl = vLbl, item = item }
+	idxOrder += 1
+end
 
---------------------------------------------------------------------------------
--- ABA 4: MOVIMENTO & FÍSICA DO HUMANOID
---------------------------------------------------------------------------------
-addSection(tabMobility, "Controles Locais de Personagem", 1)
+-- Aba 3: Recursos do Mapa
+addSection(tabResources, "Recursos & Áreas", 1)
+local resList = {
+	{ name = "Ir para Plot (@Plot)", targets = { tostring((inspectAttribute(player, "@Plot", "Plot1", "string"))), "Plot1" } },
+	{ name = "HenHall & RareEggs", targets = { "HenHall", "RunAFarmHenHall" } },
+	{ name = "Colheitas & Estufas", targets = { "Crop_Pumpkin_Ripe", "Crop_Corn_Ripe", "Crop_Wheat_Ripe", "Fields", "Greenhouse1" } },
+	{ name = "Minérios & Smelter", targets = { "Ore_Chunk", "Ore_Crystal", "Ore_Nugget", "Smelter", "MineShaft" } },
+	{ name = "Óleo & Refinaria", targets = { "Oil_Barrel", "Oil_Tank", "Pumpjack1", "Refinery", "OilField" } },
+	{ name = "Acionar Prompts Próximos", targets = {} },
+}
 
-local noclip = false
-addToggle(tabMobility, "NoClip (Atravessar Barreiras & Colisões)", false, 2, function(v)
-	noclip = v
-end)
-
-local autoPrompt = false
-addToggle(tabMobility, "Auto-Prompt Próximo (Loop 1.2s / 22m)", false, 3, function(v)
-	autoPrompt = v
-end)
-
-task.spawn(function()
-	while true do
-		if autoPrompt then
-			pcall(function()
-				firePromptsInRange(22)
-			end)
+for i, rInfo in ipairs(resList) do
+	addButton(tabResources, rInfo.name, "Teleporta e aciona prompts próximos", i + 1, function(_, _, sub)
+		if #rInfo.targets == 0 then
+			local n = firePrompts(30)
+			sub.Text = "Prompts acionados: " .. tostring(n)
+			return
 		end
-		task.wait(1.2)
-	end
-end)
+		local obj, dist = findNearest(rInfo.targets)
+		if teleportTo(obj) then
+			task.wait(0.2)
+			local n = firePrompts(30)
+			sub.Text = string.format("TP: %s (%.0fm) | Prompts: %d", obj.Name, dist or 0, n)
+		else
+			sub.Text = "Alvo não encontrado na instância"
+		end
+	end)
+end
 
+-- Aba 4: Movimento
+addSection(tabMove, "Movimentação", 1)
+local noclip = false
 RunService.Stepped:Connect(function()
 	if noclip and player.Character then
 		for _, part in ipairs(player.Character:GetDescendants()) do
@@ -740,42 +801,35 @@ RunService.Stepped:Connect(function()
 	end
 end)
 
-addButton(tabMobility, "Restaurar Padrão do Dump (WS=22 / JP=50)", "Volta WalkSpeed=22 e JumpPower=50", 4, function(_, _, sub)
+addButton(tabMove, "Alternar NoClip", "Liga/desliga atravessar colisões", 2, function(_, _, sub)
+	noclip = not noclip
+	sub.Text = "NoClip: " .. (noclip and "ATIVADO" or "DESATIVADO")
+end)
+
+addButton(tabMove, "Velocidade Rápida (WalkSpeed = 46)", "Padrão do dump: 22", 3, function(_, _, sub)
+	local hum = getHumanoid()
+	if hum then hum.WalkSpeed = 46 end
+	sub.Text = "WalkSpeed = 46"
+end)
+
+addButton(tabMove, "Restaurar Padrão (WS=22 / JP=50)", "Volta valores do dump", 4, function(_, _, sub)
 	local hum = getHumanoid()
 	if hum then
 		hum.WalkSpeed = 22
 		hum.UseJumpPower = true
 		hum.JumpPower = 50
 	end
-	sub.Text = "Restaurado para WS=22 / JP=50"
+	sub.Text = "Restaurado (WS=22 / JP=50)"
 end)
 
-addButton(tabMobility, "Aumentar Velocidade (WalkSpeed = 46)", "Agiliza deslocamento entre plots e recursos", 5, function(_, _, sub)
-	local hum = getHumanoid()
-	if hum then hum.WalkSpeed = 46 end
-	sub.Text = "WalkSpeed definido para 46"
+addButton(tabMove, "Ir para Spawn do Dump", "CFrame(-222.0, 4.6, 267.0)", 5, function(_, _, sub)
+	teleportTo(SPAWN_CFRAME)
+	sub.Text = "Teleportado para posição inicial"
 end)
 
-addButton(tabMobility, "Aumentar Pulo (JumpPower = 85)", "Facilita alcançar áreas elevadas", 6, function(_, _, sub)
-	local hum = getHumanoid()
-	if hum then
-		hum.UseJumpPower = true
-		hum.JumpPower = 85
-	end
-	sub.Text = "JumpPower definido para 85"
-end)
-
-addButton(tabMobility, "Retornar ao CFrame do Dump", "Posição (-222.0, 4.6, 267.0)", 7, function(_, _, sub)
-	teleportTo(DUMP_DEFAULTS.SpawnCFrame)
-	sub.Text = "Teleportado para (-222.0, 4.6, 267.0)"
-end)
-
---------------------------------------------------------------------------------
--- ABA 5: REMOTES DO DUMP (19 REMOTES ÚNICOS)
---------------------------------------------------------------------------------
-addSection(tabRemotes, "Remotes Mapeados no Dump (19)", 1)
-
-local remoteNames = {
+-- Aba 5: Remotes
+addSection(tabRemotes, "19 Remotes do Dump", 1)
+local remotes = {
 	"RemoteEvent", "RemoteFunction", "Action", "GetState", "Rejoin",
 	"MineAim", "FX", "Notify", "State", "GoatAnalyticsEvent",
 	"FarmTelemetryUI", "invoke_server_command", "create_user",
@@ -783,85 +837,43 @@ local remoteNames = {
 	"log", "log_command", "ready"
 }
 
-local rOrder = 2
-for _, rName in ipairs(remoteNames) do
-	addButton(tabRemotes, rName, "Verificar / Chamar remote", rOrder, function(_, _, sub)
+for i, rName in ipairs(remotes) do
+	addButton(tabRemotes, rName, "Chamar remote", i + 1, function(_, _, sub)
 		local r = getRemote(rName)
 		if not r then
-			sub.Text = "Remote não encontrado em ReplicatedStorage"
+			sub.Text = "Não encontrado"
 			return
 		end
 		if r:IsA("RemoteEvent") then
 			local ok, err = pcall(function() r:FireServer() end)
-			sub.Text = ok and "FireServer() executado" or ("Erro: " .. tostring(err))
+			sub.Text = ok and "FireServer() enviado" or tostring(err)
 		elseif r:IsA("RemoteFunction") then
 			local ok, res = pcall(function() return r:InvokeServer() end)
-			sub.Text = ok and ("Retorno: " .. tostring(res)) or ("Erro: " .. tostring(res))
-		else
-			sub.Text = "Classe: " .. r.ClassName
+			sub.Text = ok and ("Retorno: " .. tostring(res)) or tostring(res)
 		end
 	end)
-	rOrder += 1
 end
 
 --------------------------------------------------------------------------------
--- ATUALIZAÇÃO CONTÍNUA DE PROPRIEDADES & BENEFÍCIOS
+-- LOOP DE ATUALIZAÇÃO DOS TIPOS
 --------------------------------------------------------------------------------
 RunService.Heartbeat:Connect(function()
-	for _, key in ipairs(PLAYER_ATTR_KEYS) do
-		local lbl = attrLabels[key]
-		if lbl and lbl.Parent then
-			lbl.Text = tostring(getAttrOrDefault(player, key, DUMP_DEFAULTS.Player[key]))
+	for _, ref in pairs(statRefs) do
+		if ref.valLbl.Parent then
+			local v, t = inspectAttribute(player, ref.item.key, ref.item.defaultVal, ref.item.expectedType)
+			ref.typeLbl.Text = "[" .. tostring(t) .. "]"
+			ref.valLbl.Text = formatValue(v)
 		end
 	end
 
 	local char = player.Character
-	for _, key in ipairs(CHAR_ATTR_KEYS) do
-		local lbl = attrLabels[key]
-		if lbl and lbl.Parent then
-			lbl.Text = tostring(getAttrOrDefault(char, key, DUMP_DEFAULTS.Char[key]))
+	for _, ref in pairs(charRefs) do
+		if ref.valLbl.Parent then
+			local v, t = inspectAttribute(char, ref.item.key, ref.item.defaultVal, ref.item.expectedType)
+			ref.typeLbl.Text = "[" .. tostring(t) .. "]"
+			ref.valLbl.Text = formatValue(v)
 		end
-	end
-
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-
-	if hum then
-		if humLabels.WalkSpeed.Parent then humLabels.WalkSpeed.Text = string.format("%.1f", hum.WalkSpeed) end
-		if humLabels.JumpPower.Parent then humLabels.JumpPower.Text = string.format("%.1f", hum.JumpPower) end
-		if humLabels.HipHeight.Parent then humLabels.HipHeight.Text = string.format("%.2f", hum.HipHeight) end
-		if humLabels.Health.Parent then humLabels.Health.Text = string.format("%.0f / %.0f", hum.Health, hum.MaxHealth) end
-	end
-
-	if root and humLabels.Position.Parent then
-		local p = root.Position
-		humLabels.Position.Text = string.format("%.1f, %.1f, %.1f", p.X, p.Y, p.Z)
-	end
-
-	if bIncomeLbl.Parent then
-		bIncomeLbl.Text = string.format("Inc: %s | Hen: %s",
-			tostring(getAttrOrDefault(player, "@Income", DUMP_DEFAULTS.Player["@Income"])),
-			tostring(getAttrOrDefault(player, "@HenIncome", DUMP_DEFAULTS.Player["@HenIncome"]))
-		)
-	end
-
-	if bBoostsLbl.Parent then
-		bBoostsLbl.Text = string.format("2x: %s | Bake: %s | Streak: %s",
-			tostring(getAttrOrDefault(player, "@Boost_cash2x", 0)),
-			tostring(getAttrOrDefault(player, "@Boost_instantBake", 0)),
-			tostring(getAttrOrDefault(player, "@Boost_streakSaver", 0))
-		)
-	end
-
-	if bStatusLbl.Parent then
-		bStatusLbl.Text = string.format("%s | VIP:%s | %s | Eggs:%s",
-			tostring(getAttrOrDefault(player, "@Plot", "Plot1")),
-			tostring(getAttrOrDefault(player, "@VIP", false)),
-			tostring(getAttrOrDefault(player, "@Title", "feastHelper")),
-			tostring(getAttrOrDefault(player, "@RareEggs", 3))
-		)
 	end
 end)
 
--- Abre a aba Propriedades por padrão
-tabs["Propriedades"].button:MouseButton1Click()
+tabs["VIP/Boosts"].button:MouseButton1Click()
