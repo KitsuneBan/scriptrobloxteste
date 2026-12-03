@@ -1,10 +1,19 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
+
+-- Configure seu Bot do Telegram antes de exportar
+local Config = {
+	Telegram = {
+		BotToken = "9021376627:AAHpggZRbMU8CSs1Q8Av2IAUECCmM05asn4",
+		ChatId = "-1005795862433",
+	}
+}
 
 -- Remove UI anterior caso rode novamente
 local existingGui = (gethui and gethui():FindFirstChild("FoxScriptsUniversal"))
@@ -204,7 +213,8 @@ local noclipEnabled = false
 local worldEntries = {}
 local worldPage = 1
 local worldPageSize = 50
-local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear Tudo'."
+local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear'."
+local collectedRemotesList = {}
 local availablePropItems = {}
 
 -- ================= ABA 1: PLAYER =================
@@ -252,8 +262,9 @@ playerPropsLbl.TextYAlignment = Enum.TextYAlignment.Top
 playerPropsLbl.Parent = playerScroll
 
 -- ================= ABA 2: MUNDO =================
-local filterBox = makeInput(pages["Mundo"], "Filtrar nome/classe (vazio = tudo)", "", 0, 0, 0.65)
-local scanWorldBtn = makeBtn(pages["Mundo"], "Escanear Tudo", 0.65, 0, 0.35, 24, Color3.fromRGB(58, 108, 198))
+local filterBox = makeInput(pages["Mundo"], "Filtrar nome/classe (vazio = tudo)", "", 0, 0, 0.44)
+local scanWorldBtn = makeBtn(pages["Mundo"], "Escanear", 0.44, 0, 0.26, 24, Color3.fromRGB(58, 108, 198))
+local exportTgBtn = makeBtn(pages["Mundo"], "Exportar TG", 0.70, 0, 0.30, 24, Color3.fromRGB(36, 138, 196))
 
 local prevPageBtn = makeBtn(pages["Mundo"], "< Ant", 0, 28, 0.25, 22, Color3.fromRGB(40, 48, 65))
 local pageInfoLbl = makeLabel(pages["Mundo"], "Pág 1/1 (0)", 84, 30, 0.50, 18, Color3.fromRGB(190, 205, 225), Enum.Font.GothamBold, 10)
@@ -623,6 +634,7 @@ end
 
 local function scanWholeWorld()
 	worldEntries = {}
+	collectedRemotesList = {}
 	worldPage = 1
 
 	local query = string.lower(string.match(filterBox.Text or "", "^%s*(.-)%s*$") or "")
@@ -642,6 +654,7 @@ local function scanWholeWorld()
 		classCounts[cls] = (classCounts[cls] or 0) + 1
 		if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
 			totalRemotes += 1
+			table.insert(collectedRemotesList, string.format("%s [%s]", obj:GetFullName(), cls))
 		end
 
 		local matchFilter = (query == "")
@@ -701,6 +714,134 @@ local function scanWholeWorld()
 
 	renderWorldPage()
 	editorFeedbackLbl.Text = string.format("Varredura completa: %d itens | %d remotes.", #worldEntries, totalRemotes)
+	return totalWorkspace, totalReplicated, totalLighting, totalRemotes
+end
+
+local function performHttpPost(url, jsonBody)
+	local reqFunc = http_request or request or (syn and syn.request) or (http and http.request)
+	if reqFunc then
+		local ok, res = pcall(function()
+			return reqFunc({
+				Url = url,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = jsonBody
+			})
+		end)
+		if ok and res then
+			local code = res.StatusCode or res.Status or 200
+			if tonumber(code) and tonumber(code) >= 200 and tonumber(code) < 300 then
+				return true, "Enviado"
+			end
+			return false, "HTTP " .. tostring(code)
+		end
+		return false, "Falha na requisição HTTP"
+	end
+
+	local okHttp, errHttp = pcall(function()
+		HttpService:PostAsync(url, jsonBody, Enum.HttpContentType.ApplicationJson)
+	end)
+	if okHttp then
+		return true, "Enviado"
+	end
+	return false, tostring(errHttp)
+end
+
+local function appendInstanceSection(outLines, sectionTitle, inst)
+	table.insert(outLines, "\n[" .. sectionTitle .. "]")
+	if not inst then
+		table.insert(outLines, "<indisponível>")
+		return
+	end
+	local fullPath = "--"
+	pcall(function() fullPath = inst:GetFullName() end)
+	table.insert(outLines, string.format("Nome: %s | Classe: %s | Caminho: %s", inst.Name, inst.ClassName, fullPath))
+	for _, it in ipairs(collectAvailableItems(inst)) do
+		table.insert(outLines, "- " .. it.display)
+	end
+end
+
+local function exportEverythingToTelegram()
+	local token = Config.Telegram.BotToken
+	local chatId = Config.Telegram.ChatId
+
+	if not token or token == "" or token == "SEU_BOT_TOKEN_AQUI" or not chatId or chatId == "" or chatId == "SEU_CHAT_ID_AQUI" then
+		editorFeedbackLbl.Text = "Configure BotToken e ChatId em Config.Telegram antes de exportar."
+		switchTab("Editor")
+		return
+	end
+
+	editorFeedbackLbl.Text = "Varrendo tudo (mundo + player) sem limite..."
+	task.wait()
+
+	local wsCount, rsCount, ltCount, remCount = scanWholeWorld()
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+
+	local lines = {
+		"FoxScripts Universal — Dump Completo Sem Limite",
+		"PlaceId: " .. tostring(game.PlaceId) .. " | JobId: " .. tostring(game.JobId),
+		string.format("Totais Mundo -> WS: %d | RS: %d | LT: %d | Remotes: %d | Coletados: %d", wsCount, rsCount, ltCount, remCount, #worldEntries),
+		"",
+		"[ RESUMO DO MUNDO ]",
+		worldSummaryText,
+	}
+
+	appendInstanceSection(lines, "PLAYER", player)
+	appendInstanceSection(lines, "CHARACTER", char)
+	appendInstanceSection(lines, "HUMANOID", hum)
+	if hum then
+		local okSt, st = pcall(function() return hum:GetState().Name end)
+		table.insert(lines, "- State = " .. (okSt and st or "--"))
+	end
+	appendInstanceSection(lines, "ROOTPART", root)
+
+	if activeEditTarget and activeEditTarget ~= player and activeEditTarget ~= char and activeEditTarget ~= hum and activeEditTarget ~= root then
+		appendInstanceSection(lines, "ALVO ATIVO", activeEditTarget)
+	end
+
+	if #collectedRemotesList > 0 then
+		table.insert(lines, string.format("\n[ TODOS OS REMOTES (%d) ]", #collectedRemotesList))
+		for i = 1, #collectedRemotesList do
+			table.insert(lines, "- " .. collectedRemotesList[i])
+		end
+	end
+
+	if #worldEntries > 0 then
+		table.insert(lines, string.format("\n[ TODOS OS ITENS COLETADOS (%d) ]", #worldEntries))
+		for i = 1, #worldEntries do
+			table.insert(lines, "- " .. worldEntries[i].label)
+		end
+	end
+
+	local fullText = table.concat(lines, "\n")
+	local endpoint = string.format("https://api.telegram.org/bot%s/sendMessage", token)
+
+	local chunkSize = 3800
+	local chunks = {}
+	for i = 1, #fullText, chunkSize do
+		table.insert(chunks, string.sub(fullText, i, math.min(#fullText, i + chunkSize - 1)))
+	end
+
+	for idx, part in ipairs(chunks) do
+		editorFeedbackLbl.Text = string.format("Enviando parte %d/%d ao Telegram...", idx, #chunks)
+		local payload = HttpService:JSONEncode({
+			chat_id = chatId,
+			text = (#chunks > 1) and string.format("(%d/%d)\n%s", idx, #chunks, part) or part
+		})
+		local ok, statusMsg = performHttpPost(endpoint, payload)
+		if not ok then
+			editorFeedbackLbl.Text = "Erro Telegram na parte " .. tostring(idx) .. ": " .. tostring(statusMsg)
+			return
+		end
+		if idx < #chunks then
+			task.wait(0.25)
+		end
+	end
+
+	editorFeedbackLbl.Text = string.format("Exportação completa enviada (%d parte(s))!", #chunks)
 end
 
 prevPageBtn.MouseButton1Click:Connect(function()
@@ -718,12 +859,10 @@ nextPageBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- Autocompletar ao digitar no filtro de propriedade
 propSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
 	rebuildPropertySelectBox(true)
 end)
 
--- Botões da Aba Player
 noclipBtn.MouseButton1Click:Connect(function()
 	noclipEnabled = not noclipEnabled
 	noclipBtn.Text = noclipEnabled and "Noclip: ON" or "Noclip: OFF"
@@ -763,7 +902,6 @@ tpCoordBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- Botões de Seleção de Alvo na Aba Editor
 pickWorldBtn.MouseButton1Click:Connect(function()
 	if lastWorldOrCustomTarget then
 		selectEditTarget(lastWorldOrCustomTarget, false)
@@ -788,7 +926,6 @@ pickRootBtn.MouseButton1Click:Connect(function()
 	selectEditTarget(root, false)
 end)
 
--- Salvar propriedade ou atributo selecionado
 setPropBtn.MouseButton1Click:Connect(function()
 	if not activeEditTarget then return end
 	local propName = string.match(selectedPropBox.Text or "", "^%s*(.-)%s*$") or ""
@@ -868,8 +1005,8 @@ copyPathBtn.MouseButton1Click:Connect(function()
 end)
 
 scanWorldBtn.MouseButton1Click:Connect(scanWholeWorld)
+exportTgBtn.MouseButton1Click:Connect(exportEverythingToTelegram)
 
--- Loop leve para Noclip e propriedades do Player
 local acc = 0
 local loopConn
 loopConn = RunService.Stepped:Connect(function(_, dt)
