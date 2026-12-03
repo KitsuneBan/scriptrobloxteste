@@ -5,36 +5,31 @@ local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local maxDistance = 5
-local preFishDelay = 3 -- Aguarda 3 segundos antes de começar o ciclo de pesca
+local preFishDelay = 3
 local waitFishSeconds = 5
-
--- Offset inicial (ajustável na hora pelo botão "Marcar Pesca")
-local homeToFishOffset = Vector3.new(-404, 0, 132)
-local fallbackHomePos = Vector3.new(-447, 5, -18)
-
-local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
 
 local isRunning = false
 local cycleCount = 0
 local lockedFishPos = nil
-local lastHomePos = nil
+local selectedWorldPos = nil
+local selectedWorldLabel = "Nenhum"
+local detectedActionRemote = nil
 
--- Remove UI anterior caso o script seja executado novamente
-local existingGui = (gethui and gethui():FindFirstChild("FoxScriptsAutoFish")) or CoreGui:FindFirstChild("FoxScriptsAutoFish") or player:WaitForChild("PlayerGui"):FindFirstChild("FoxScriptsAutoFish")
+local existingGui = (gethui and gethui():FindFirstChild("FoxScriptsWorldMenu")) or CoreGui:FindFirstChild("FoxScriptsWorldMenu") or player:WaitForChild("PlayerGui"):FindFirstChild("FoxScriptsWorldMenu")
 if existingGui then
 	existingGui:Destroy()
 end
 
 -- Interface Translúcida e Arrastável (FoxScripts)
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "FoxScriptsAutoFish"
+screenGui.Name = "FoxScriptsWorldMenu"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 278, 0, 224)
-mainFrame.Position = UDim2.new(0, 16, 0.45, -112)
+mainFrame.Size = UDim2.new(0, 290, 0, 275)
+mainFrame.Position = UDim2.new(0, 16, 0.4, -135)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.22
 mainFrame.BorderSizePixel = 0
@@ -49,7 +44,7 @@ stroke.Color = Color3.fromRGB(255, 138, 43)
 stroke.Transparency = 0.68
 stroke.Thickness = 1.2
 
--- Cabeçalho FoxScripts
+-- Cabeçalho
 local headerBar = Instance.new("Frame")
 headerBar.Size = UDim2.new(1, -16, 0, 28)
 headerBar.Position = UDim2.new(0, 8, 0, 6)
@@ -80,7 +75,7 @@ subBadge.Size = UDim2.new(0.32, 0, 0, 18)
 subBadge.Position = UDim2.new(0.62, 0, 0.5, -9)
 subBadge.BackgroundColor3 = Color3.fromRGB(255, 138, 43)
 subBadge.BackgroundTransparency = 0.82
-subBadge.Text = "AUTO FISH"
+subBadge.Text = "ADAPTIVE"
 subBadge.TextColor3 = Color3.fromRGB(255, 215, 175)
 subBadge.Font = Enum.Font.GothamBold
 subBadge.TextSize = 9
@@ -99,129 +94,104 @@ closeBtn.TextSize = 15
 closeBtn.Parent = headerBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- Card de Status, Coordenadas e Progresso
-local statusBox = Instance.new("Frame")
-statusBox.Size = UDim2.new(1, -20, 0, 96)
-statusBox.Position = UDim2.new(0, 10, 0, 38)
-statusBox.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
-statusBox.BackgroundTransparency = 0.42
-statusBox.BorderSizePixel = 0
-statusBox.Parent = mainFrame
-Instance.new("UICorner", statusBox).CornerRadius = UDim.new(0, 10)
-
-local boxStroke = Instance.new("UIStroke", statusBox)
-boxStroke.Color = Color3.fromRGB(255, 255, 255)
-boxStroke.Transparency = 0.9
-boxStroke.Thickness = 1
+-- Monitor
+local monitorBox = Instance.new("Frame")
+monitorBox.Size = UDim2.new(1, -20, 0, 64)
+monitorBox.Position = UDim2.new(0, 10, 0, 38)
+monitorBox.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+monitorBox.BackgroundTransparency = 0.42
+monitorBox.BorderSizePixel = 0
+monitorBox.Parent = mainFrame
+Instance.new("UICorner", monitorBox).CornerRadius = UDim.new(0, 10)
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -16, 0, 20)
-statusLabel.Position = UDim2.new(0, 8, 0, 5)
+statusLabel.Size = UDim2.new(1, -14, 0, 18)
+statusLabel.Position = UDim2.new(0, 7, 0, 4)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Status: Aguardando ativação"
+statusLabel.Text = "Status: Pronto para escanear mundo"
 statusLabel.TextColor3 = Color3.fromRGB(220, 230, 245)
 statusLabel.Font = Enum.Font.GothamBold
-statusLabel.TextSize = 11
+statusLabel.TextSize = 10
 statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-statusLabel.Parent = statusBox
+statusLabel.Parent = monitorBox
 
 local posLabel = Instance.new("TextLabel")
-posLabel.Size = UDim2.new(1, -16, 0, 18)
-posLabel.Position = UDim2.new(0, 8, 0, 26)
+posLabel.Size = UDim2.new(1, -14, 0, 18)
+posLabel.Position = UDim2.new(0, 7, 0, 22)
 posLabel.BackgroundTransparency = 1
 posLabel.Text = "Posição: --"
 posLabel.TextColor3 = Color3.fromRGB(130, 205, 255)
 posLabel.Font = Enum.Font.GothamMedium
 posLabel.TextSize = 10
 posLabel.TextXAlignment = Enum.TextXAlignment.Left
-posLabel.TextTruncate = Enum.TextTruncate.AtEnd
-posLabel.Parent = statusBox
+posLabel.Parent = monitorBox
 
-local infoLabel = Instance.new("TextLabel")
-infoLabel.Size = UDim2.new(1, -16, 0, 18)
-infoLabel.Position = UDim2.new(0, 8, 0, 45)
-infoLabel.BackgroundTransparency = 1
-infoLabel.Text = "Ciclos: 0  |  Alvo: --"
-infoLabel.TextColor3 = Color3.fromRGB(155, 170, 195)
-infoLabel.Font = Enum.Font.GothamMedium
-infoLabel.TextSize = 10
-infoLabel.TextXAlignment = Enum.TextXAlignment.Left
-infoLabel.TextTruncate = Enum.TextTruncate.AtEnd
-infoLabel.Parent = statusBox
+local targetLabel = Instance.new("TextLabel")
+targetLabel.Size = UDim2.new(1, -14, 0, 18)
+targetLabel.Position = UDim2.new(0, 7, 0, 40)
+targetLabel.BackgroundTransparency = 1
+targetLabel.Text = "Alvo: Nenhum | Ciclos: 0"
+targetLabel.TextColor3 = Color3.fromRGB(160, 175, 200)
+targetLabel.Font = Enum.Font.GothamMedium
+targetLabel.TextSize = 10
+targetLabel.TextXAlignment = Enum.TextXAlignment.Left
+targetLabel.TextTruncate = Enum.TextTruncate.AtEnd
+targetLabel.Parent = monitorBox
 
-local progressBg = Instance.new("Frame")
-progressBg.Size = UDim2.new(1, -16, 0, 6)
-progressBg.Position = UDim2.new(0, 8, 1, -14)
-progressBg.BackgroundColor3 = Color3.fromRGB(35, 42, 56)
-progressBg.BackgroundTransparency = 0.3
-progressBg.BorderSizePixel = 0
-progressBg.Parent = statusBox
-Instance.new("UICorner", progressBg).CornerRadius = UDim.new(1, 0)
+-- Lista Dinâmica Gerada a partir do Mundo
+local listScroll = Instance.new("ScrollingFrame")
+listScroll.Size = UDim2.new(1, -20, 0, 96)
+listScroll.Position = UDim2.new(0, 10, 0, 108)
+listScroll.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+listScroll.BackgroundTransparency = 0.48
+listScroll.BorderSizePixel = 0
+listScroll.ScrollBarThickness = 4
+listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+listScroll.Parent = mainFrame
+Instance.new("UICorner", listScroll).CornerRadius = UDim.new(0, 8)
 
-local progressFill = Instance.new("Frame")
-progressFill.Size = UDim2.new(0, 0, 1, 0)
-progressFill.BackgroundColor3 = Color3.fromRGB(255, 138, 43)
-progressFill.BorderSizePixel = 0
-progressFill.Parent = progressBg
-Instance.new("UICorner", progressFill).CornerRadius = UDim.new(1, 0)
+local uiList = Instance.new("UIListLayout", listScroll)
+uiList.Padding = UDim.new(0, 4)
 
--- Botão Marcar Pesca no Ponto Atual
-local markFishBtn = Instance.new("TextButton")
-markFishBtn.Name = "MarkFishButton"
-markFishBtn.Size = UDim2.new(1, -20, 0, 30)
-markFishBtn.Position = UDim2.new(0, 10, 0, 141)
-markFishBtn.BackgroundColor3 = Color3.fromRGB(58, 108, 198)
-markFishBtn.BackgroundTransparency = 0.16
-markFishBtn.Text = "Marcar Pesca"
-markFishBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-markFishBtn.Font = Enum.Font.GothamBold
-markFishBtn.TextSize = 11
-markFishBtn.Parent = mainFrame
-Instance.new("UICorner", markFishBtn).CornerRadius = UDim.new(0, 8)
+-- Botões inferiores: Escanear Mundo + Ativar Loop
+local scanBtn = Instance.new("TextButton")
+scanBtn.Size = UDim2.new(0.46, -12, 0, 34)
+scanBtn.Position = UDim2.new(0, 10, 1, -44)
+scanBtn.BackgroundColor3 = Color3.fromRGB(58, 108, 198)
+scanBtn.BackgroundTransparency = 0.14
+scanBtn.Text = "Escanear Mundo"
+scanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+scanBtn.Font = Enum.Font.GothamBold
+scanBtn.TextSize = 11
+scanBtn.Parent = mainFrame
+Instance.new("UICorner", scanBtn).CornerRadius = UDim.new(0, 8)
 
--- Botão Ativar / Desativar Loop
 local toggleBtn = Instance.new("TextButton")
-toggleBtn.Size = UDim2.new(1, -20, 0, 38)
-toggleBtn.Position = UDim2.new(0, 10, 1, -46)
+toggleBtn.Size = UDim2.new(0.54, -12, 0, 34)
+toggleBtn.Position = UDim2.new(0.46, 2, 1, -44)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 98)
 toggleBtn.BackgroundTransparency = 0.12
 toggleBtn.Text = "Ativar Loop"
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.Font = Enum.Font.GothamBold
-toggleBtn.TextSize = 13
+toggleBtn.TextSize = 11
 toggleBtn.Parent = mainFrame
-Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 9)
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
 
-local function setProgress(ratio, fillColor)
+local function updateMonitor(msg, color)
 	if not screenGui.Parent then return end
-	local clamped = math.clamp(ratio or 0, 0, 1)
-	progressFill.Size = UDim2.new(clamped, 0, 1, 0)
-	if fillColor then
-		progressFill.BackgroundColor3 = fillColor
-	end
-end
-
-local function updateUI(statusText, color, progressRatio, fillColor)
-	if not screenGui.Parent then return end
-	statusLabel.Text = "Status: " .. statusText
+	statusLabel.Text = "Status: " .. msg
 	statusLabel.TextColor3 = color or Color3.fromRGB(220, 230, 245)
 
-	local alvoStr = "--"
-	if lockedFishPos then
-		alvoStr = string.format("%d, %d, %d",
-			math.round(lockedFishPos.X),
-			math.round(lockedFishPos.Y),
-			math.round(lockedFishPos.Z))
+	local posStr = "--"
+	local activePos = lockedFishPos or selectedWorldPos
+	if activePos then
+		posStr = string.format("%d, %d, %d", math.round(activePos.X), math.round(activePos.Y), math.round(activePos.Z))
 	end
-	infoLabel.Text = string.format("Ciclos: %d  |  Alvo: %s", cycleCount, alvoStr)
-
-	if progressRatio ~= nil then
-		setProgress(progressRatio, fillColor)
-	end
+	targetLabel.Text = string.format("Alvo (%s): %s | Ciclos: %d", selectedWorldLabel, posStr, cycleCount)
 end
 
--- Atualização em tempo real da posição do personagem
 local posConn
 posConn = RunService.RenderStepped:Connect(function()
 	if not screenGui.Parent then
@@ -238,111 +208,165 @@ posConn = RunService.RenderStepped:Connect(function()
 	end
 end)
 
-local function waitSecondsInterruptible(seconds, labelPrefix, color, fillColor)
-	for remaining = seconds, 1, -1 do
+local function clearGeneratedButtons()
+	for _, child in ipairs(listScroll:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+end
+
+local function extractPos(inst)
+	if inst:IsA("BasePart") then
+		return inst.Position
+	elseif inst:IsA("Model") then
+		return inst:GetPivot().Position
+	elseif inst:IsA("Attachment") then
+		return inst.WorldPosition
+	end
+	return nil
+end
+
+local function scoreInstanceName(name)
+	local lower = string.lower(name)
+	local score = 0
+	if string.find(lower, "fish") then score += 5 end
+	if string.find(lower, "dock") or string.find(lower, "pond") or string.find(lower, "pier") or string.find(lower, "water") then score += 4 end
+	if string.find(lower, "plot") or string.find(lower, "home") or string.find(lower, "estate") then score += 2 end
+	return score
+end
+
+local function detectRemote()
+	for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+		if obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent") then
+			local lower = string.lower(obj.Name)
+			if lower == "action" or string.find(lower, "fish") then
+				return obj
+			end
+		end
+	end
+	return nil
+end
+
+local function buildWorldMenu()
+	clearGeneratedButtons()
+	detectedActionRemote = detectRemote()
+
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local refPos = root and root.Position
+
+	local candidates = {}
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if char and (obj == char or obj:IsDescendantOf(char)) then continue end
+		local pos = extractPos(obj)
+		if pos then
+			local score = scoreInstanceName(obj.Name)
+			local dist = refPos and (pos - refPos).Magnitude or 9999
+			if score > 0 or dist <= 35 then
+				table.insert(candidates, {
+					name = obj.Name,
+					pos = pos + Vector3.new(0, 3, 0),
+					score = score,
+					dist = dist
+				})
+			end
+		end
+	end
+
+	table.sort(candidates, function(a, b)
+		if a.score ~= b.score then
+			return a.score > b.score
+		end
+		return a.dist < b.dist
+	end)
+
+	-- Botão dinâmico para usar a posição atual do personagem
+	if root then
+		local hereBtn = Instance.new("TextButton")
+		hereBtn.Size = UDim2.new(1, -6, 0, 24)
+		hereBtn.BackgroundColor3 = Color3.fromRGB(35, 52, 78)
+		hereBtn.Text = string.format("Usar Posição Atual (%d, %d, %d)",
+			math.round(root.Position.X), math.round(root.Position.Y), math.round(root.Position.Z))
+		hereBtn.TextColor3 = Color3.fromRGB(185, 225, 255)
+		hereBtn.Font = Enum.Font.GothamMedium
+		hereBtn.TextSize = 10
+		hereBtn.Parent = listScroll
+		Instance.new("UICorner", hereBtn).CornerRadius = UDim.new(0, 6)
+
+		hereBtn.MouseButton1Click:Connect(function()
+			local p = root.Position
+			selectedWorldPos = Vector3.new(math.round(p.X), math.round(p.Y), math.round(p.Z))
+			lockedFishPos = selectedWorldPos
+			selectedWorldLabel = "PosAtual"
+			updateMonitor("Ponto atual definido como alvo", Color3.fromRGB(130, 215, 255))
+		end)
+	end
+
+	for i = 1, math.min(#candidates, 10) do
+		local item = candidates[i]
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, -6, 0, 24)
+		btn.BackgroundColor3 = Color3.fromRGB(24, 29, 39)
+		btn.Text = string.format("%s [%.0fsu]", item.name, item.dist)
+		btn.TextColor3 = Color3.fromRGB(225, 232, 245)
+		btn.Font = Enum.Font.GothamMedium
+		btn.TextSize = 10
+		btn.Parent = listScroll
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		btn.MouseButton1Click:Connect(function()
+			selectedWorldPos = item.pos
+			lockedFishPos = item.pos
+			selectedWorldLabel = item.name
+			updateMonitor("Alvo selecionado: " .. item.name, Color3.fromRGB(255, 185, 95))
+		end)
+	end
+
+	local count = #listScroll:GetChildren() - 1
+	listScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 28))
+	updateMonitor(string.format("Menu adaptado (%d itens)", math.max(0, count)), Color3.fromRGB(145, 225, 180))
+end
+
+local function triggerAction(actionName)
+	if not detectedActionRemote then
+		detectedActionRemote = detectRemote()
+	end
+	if not detectedActionRemote then return end
+
+	pcall(function()
+		if detectedActionRemote:IsA("RemoteFunction") then
+			detectedActionRemote:InvokeServer(actionName)
+		elseif detectedActionRemote:IsA("RemoteEvent") then
+			detectedActionRemote:FireServer(actionName)
+		end
+	end)
+end
+
+local function waitInterruptible(sec, label)
+	for r = sec, 1, -1 do
 		if not isRunning then return false end
-		local elapsed = (seconds - remaining) + 1
-		updateUI(
-			string.format("%s (%ds)...", labelPrefix, remaining),
-			color or Color3.fromRGB(215, 225, 240),
-			elapsed / seconds,
-			fillColor or Color3.fromRGB(255, 138, 43)
-		)
+		updateMonitor(string.format("%s (%ds)...", label, r), Color3.fromRGB(215, 225, 240))
 		task.wait(1)
 	end
 	return isRunning
 end
 
-local function fetchHomePosition()
-	local char = player.Character or player.CharacterAdded:Wait()
-	local root = char:WaitForChild("HumanoidRootPart")
-
-	updateUI("Indo para Home (goHome)...", Color3.fromRGB(130, 195, 255), 0.15, Color3.fromRGB(130, 195, 255))
-	pcall(function()
-		actionRemote:InvokeServer("goHome")
-	end)
-
-	local prevPos = root.Position
-	task.wait(0.8)
-	local settled = false
-	for _ = 1, 10 do
-		if not isRunning then return nil end
-		local nowPos = root.Position
-		if (nowPos - prevPos).Magnitude < 0.5 then
-			settled = true
-			break
-		end
-		prevPos = nowPos
-		task.wait(0.2)
-	end
-
-	local homePos = settled and root.Position or (lastHomePos or fallbackHomePos)
-	lastHomePos = homePos
-	return homePos
-end
-
-local function ensureAtFishPos()
-	local char = player.Character or player.CharacterAdded:Wait()
-	local root = char:WaitForChild("HumanoidRootPart")
-
-	if not lockedFishPos then
-		local homePos = fetchHomePosition()
-		if not isRunning or not homePos then return false end
-
-		lockedFishPos = homePos + homeToFishOffset
-		updateUI("Teleportando para pesca...", Color3.fromRGB(130, 195, 255), 0.35, Color3.fromRGB(130, 195, 255))
-		root.CFrame = CFrame.new(lockedFishPos)
-		task.wait(0.4)
-		return waitSecondsInterruptible(preFishDelay, "Preparando pesca", Color3.fromRGB(255, 195, 110), Color3.fromRGB(255, 165, 60))
-	end
-
-	local dist = (root.Position - lockedFishPos).Magnitude
-	if dist > maxDistance then
-		updateUI("Saiu do ponto! Voltando...", Color3.fromRGB(255, 180, 90), 0.35, Color3.fromRGB(255, 140, 50))
-		root.CFrame = CFrame.new(lockedFishPos)
-		task.wait(0.4)
-		return waitSecondsInterruptible(preFishDelay, "Aguardando após TP", Color3.fromRGB(255, 195, 110), Color3.fromRGB(255, 165, 60))
-	end
-
-	return true
-end
-
-local function invokeFishingAction(actionName)
-	local ok, err = pcall(function()
-		actionRemote:InvokeServer(actionName)
-	end)
-	return ok, err
-end
-
-markFishBtn.MouseButton1Click:Connect(function()
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
-
-	local fishHere = Vector3.new(math.round(root.Position.X), math.round(root.Position.Y), math.round(root.Position.Z))
-	local refHome = lastHomePos or fallbackHomePos
-	homeToFishOffset = fishHere - refHome
-	lockedFishPos = fishHere
-
-	updateUI(string.format("Pesca marcada (%d, %d, %d)",
-		math.round(fishHere.X),
-		math.round(fishHere.Y),
-		math.round(fishHere.Z)), Color3.fromRGB(130, 215, 255), 0.5, Color3.fromRGB(90, 165, 255))
-end)
+scanBtn.MouseButton1Click:Connect(buildWorldMenu)
 
 toggleBtn.MouseButton1Click:Connect(function()
 	isRunning = not isRunning
 	if isRunning then
-		if not lockedFishPos then
-			lockedFishPos = nil
+		if not lockedFishPos and not selectedWorldPos then
+			buildWorldMenu()
 		end
 		toggleBtn.Text = "Desativar Loop"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(210, 68, 68)
-		updateUI("Iniciando...", Color3.fromRGB(160, 235, 185), 0.05, Color3.fromRGB(255, 138, 43))
+		updateMonitor("Loop iniciado", Color3.fromRGB(160, 235, 185))
 	else
 		toggleBtn.Text = "Ativar Loop"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 98)
-		updateUI("Pausado", Color3.fromRGB(190, 205, 225), 0, Color3.fromRGB(110, 125, 150))
+		updateMonitor("Loop pausado", Color3.fromRGB(190, 205, 225))
 	end
 end)
 
@@ -352,22 +376,40 @@ closeBtn.MouseButton1Click:Connect(function()
 	screenGui:Destroy()
 end)
 
+-- Gera o menu inicial automaticamente ao abrir
+task.defer(buildWorldMenu)
+
 task.spawn(function()
 	while screenGui.Parent do
 		if isRunning then
-			local ready = ensureAtFishPos()
-			if not isRunning or not ready then continue end
+			local target = lockedFishPos or selectedWorldPos
+			if not target then
+				updateMonitor("Selecione ou marque um alvo", Color3.fromRGB(255, 185, 95))
+				task.wait(1)
+				continue
+			end
 
-			updateUI("Lançando vara (fishCast)...", Color3.fromRGB(255, 220, 120), 0.25, Color3.fromRGB(255, 205, 90))
-			invokeFishingAction("fishCast")
+			lockedFishPos = target
+			local char = player.Character or player.CharacterAdded:Wait()
+			local root = char:WaitForChild("HumanoidRootPart")
 
-			if not waitSecondsInterruptible(waitFishSeconds, "Aguardando peixe", Color3.fromRGB(215, 225, 240), Color3.fromRGB(255, 138, 43)) then continue end
+			if (root.Position - lockedFishPos).Magnitude > maxDistance then
+				updateMonitor("Indo ao alvo...", Color3.fromRGB(130, 195, 255))
+				root.CFrame = CFrame.new(lockedFishPos)
+				task.wait(0.4)
+				if not waitInterruptible(preFishDelay, "Preparando") then continue end
+			end
 
-			updateUI("Recolhendo (fishReel)...", Color3.fromRGB(130, 235, 175), 1, Color3.fromRGB(70, 210, 130))
-			invokeFishingAction("fishReel")
+			updateMonitor("Lançando (fishCast)...", Color3.fromRGB(255, 220, 120))
+			triggerAction("fishCast")
+
+			if not waitInterruptible(waitFishSeconds, "Aguardando") then continue end
+
+			updateMonitor("Recolhendo (fishReel)...", Color3.fromRGB(130, 235, 175))
+			triggerAction("fishReel")
 
 			cycleCount += 1
-			updateUI("Ciclo concluído", Color3.fromRGB(150, 240, 180), 1, Color3.fromRGB(70, 210, 130))
+			updateMonitor("Ciclo concluído", Color3.fromRGB(150, 240, 180))
 			task.wait(0.5)
 		else
 			task.wait(0.2)
