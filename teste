@@ -5,11 +5,8 @@ local CoreGui = game:GetService("CoreGui")
 local player = Players.LocalPlayer
 local maxDistance = 5
 
--- Deslocamento direto calculado: Alvo (315, 5, 672) - Dock (320, 5, 651)
-local dockOffset = Vector3.new(-5, 0, 21)
-
--- Se quiser forçar o sinal de cada componente de dockOffset de acordo com a coordenada do Dock:
--- ex.: se dockPos.X < 0 usa -math.abs(offset.X), se dockPos.X > 0 usa +math.abs(offset.X)
+-- Diferença calculada agora: Alvo (315, 5, 672) - Atual (325, 5, 630)
+local dockOffset = Vector3.new(-10, 0, 42)
 local matchCoordinateSign = false
 
 local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
