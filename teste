@@ -1,24 +1,241 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
-local targetPosition = Vector3.new(-852, 5, 114)
-local maxDistance = 5 -- Distância máxima (em studs) para considerar que já está no local
+local maxDistance = 5
 local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
 
-local function teleportTo(pos)
+local isRunning = false
+local cycleCount = 0
+
+-- Remove UI anterior caso o script seja executado novamente
+local existingGui = (gethui and gethui():FindFirstChild("AutoFishHUD")) or CoreGui:FindFirstChild("AutoFishHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("AutoFishHUD")
+if existingGui then
+	existingGui:Destroy()
+end
+
+-- Criação da Interface Translúcida
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "AutoFishHUD"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = (gethui and gethui()) or CoreGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 260, 0, 145)
+mainFrame.Position = UDim2.new(0, 20, 0.5, -72)
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+mainFrame.BackgroundTransparency = 0.28 -- Efeito translúcido
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = mainFrame
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Transparency = 0.82
+stroke.Thickness = 1
+stroke.Parent = mainFrame
+
+-- Título
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -40, 0, 28)
+titleLabel.Position = UDim2.new(0, 12, 0, 6)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Auto Pesca • Monitor"
+titleLabel.TextColor3 = Color3.fromRGB(240, 244, 248)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 14
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = mainFrame
+
+-- Botão Fechar
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 24, 0, 24)
+closeBtn.Position = UDim2.new(1, -30, 0, 8)
+closeBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.BackgroundTransparency = 0.9
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 16
+closeBtn.Parent = mainFrame
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 6)
+closeCorner.Parent = closeBtn
+
+-- Painel de Status
+local statusBox = Instance.new("Frame")
+statusBox.Size = UDim2.new(1, -24, 0, 52)
+statusBox.Position = UDim2.new(0, 12, 0, 38)
+statusBox.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
+statusBox.BackgroundTransparency = 0.45
+statusBox.BorderSizePixel = 0
+statusBox.Parent = mainFrame
+
+local statusCorner = Instance.new("UICorner")
+statusCorner.CornerRadius = UDim.new(0, 8)
+statusCorner.Parent = statusBox
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -16, 0, 24)
+statusLabel.Position = UDim2.new(0, 8, 0, 4)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Aguardando ativação"
+statusLabel.TextColor3 = Color3.fromRGB(190, 200, 215)
+statusLabel.Font = Enum.Font.GothamMedium
+statusLabel.TextSize = 12
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.Parent = statusBox
+
+local infoLabel = Instance.new("TextLabel")
+infoLabel.Size = UDim2.new(1, -16, 0, 20)
+infoLabel.Position = UDim2.new(0, 8, 0, 28)
+infoLabel.BackgroundTransparency = 1
+infoLabel.Text = "Ciclos: 0  |  Plot: --"
+infoLabel.TextColor3 = Color3.fromRGB(140, 150, 165)
+infoLabel.Font = Enum.Font.Gotham
+infoLabel.TextSize = 11
+infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+infoLabel.Parent = statusBox
+
+-- Botão Ativar / Desativar Loop
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -24, 0, 34)
+toggleBtn.Position = UDim2.new(0, 12, 1, -44)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
+toggleBtn.BackgroundTransparency = 0.15
+toggleBtn.Text = "Ativar Loop"
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 13
+toggleBtn.Parent = mainFrame
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 8)
+btnCorner.Parent = toggleBtn
+
+-- Funções auxiliares
+local activePlotName = "--"
+
+local function updateStatus(text, color)
+	statusLabel.Text = "Status: " .. text
+	statusLabel.TextColor3 = color or Color3.fromRGB(210, 220, 235)
+	infoLabel.Text = string.format("Ciclos: %d  |  Plot: %s", cycleCount, activePlotName)
+end
+
+local function getDockPosition()
+	local character = player.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+	local refPos = rootPart and rootPart.Position
+
+	local closestPos = nil
+	local closestPlot = "--"
+	local shortestDist = math.huge
+
+	for _, child in ipairs(workspace:GetChildren()) do
+		if string.find(string.lower(child.Name), "plot") then
+			local estate = child:FindFirstChild("estate")
+			local pond = estate and estate:FindFirstChild("pond")
+			local dock = pond and pond:FindFirstChild("dock")
+
+			if dock and dock:IsA("Model") then
+				local pos = dock.WorldPivot.Position
+				if not refPos then
+					return pos, child.Name
+				end
+				local dist = (pos - refPos).Magnitude
+				if dist < shortestDist then
+					shortestDist = dist
+					closestPos = pos
+					closestPlot = child.Name
+				end
+			end
+		end
+	end
+
+	return closestPos, closestPlot
+end
+
+local function teleportIfNeeded(pos)
 	local character = player.Character or player.CharacterAdded:Wait()
 	local rootPart = character:WaitForChild("HumanoidRootPart")
 
 	local distance = (rootPart.Position - pos).Magnitude
 	if distance > maxDistance then
+		updateStatus("Teleportando para o dock...", Color3.fromRGB(130, 195, 255))
 		rootPart.CFrame = CFrame.new(pos)
 		task.wait(0.5)
+	else
+		updateStatus("Já no dock (sem teleporte)", Color3.fromRGB(165, 225, 185))
 	end
 end
 
-teleportTo(targetPosition)
+-- Loop principal
+task.spawn(function()
+	while screenGui.Parent do
+		if isRunning then
+			local dockPos, plotName = getDockPosition()
+			activePlotName = plotName
 
-actionRemote:InvokeServer("fishCast")
-task.wait(5)
-actionRemote:InvokeServer("fishReel")
+			if not dockPos then
+				updateStatus("Dock não encontrado!", Color3.fromRGB(255, 130, 130))
+				task.wait(1)
+				continue
+			end
+
+			teleportIfNeeded(dockPos)
+			if not isRunning then continue end
+
+			updateStatus("Lançando vara (fishCast)...", Color3.fromRGB(255, 220, 120))
+			pcall(function()
+				actionRemote:InvokeServer("fishCast")
+			end)
+
+			for remaining = 5, 1, -1 do
+				if not isRunning then break end
+				updateStatus(string.format("Aguardando peixe (%ds)...", remaining), Color3.fromRGB(210, 220, 235))
+				task.wait(1)
+			end
+
+			if not isRunning then continue end
+
+			updateStatus("Recolhendo (fishReel)...", Color3.fromRGB(130, 235, 175))
+			pcall(function()
+				actionRemote:InvokeServer("fishReel")
+			end)
+
+			cycleCount += 1
+			updateStatus("Ciclo concluído", Color3.fromRGB(150, 240, 180))
+			task.wait(0.5)
+		else
+			task.wait(0.2)
+		end
+	end
+end)
+
+-- Controles da UI
+toggleBtn.MouseButton1Click:Connect(function()
+	isRunning = not isRunning
+	if isRunning then
+		toggleBtn.Text = "Desativar Loop"
+		toggleBtn.BackgroundColor3 = Color3.fromRGB(205, 70, 70)
+		updateStatus("Iniciando...", Color3.fromRGB(160, 230, 180))
+	else
+		toggleBtn.Text = "Ativar Loop"
+		toggleBtn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
+		updateStatus("Pausado", Color3.fromRGB(190, 200, 215))
+	end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	isRunning = false
+	screenGui:Destroy()
+end)
