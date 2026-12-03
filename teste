@@ -8,15 +8,16 @@ local maxDistance = 5
 local preFishDelay = 3 -- Aguarda 3 segundos antes de começar o ciclo de pesca
 local waitFishSeconds = 5
 
--- Referência informada: Home (183, 5, 267) -> Pesca (315, 5, 673)
-local fallbackHomePos = Vector3.new(183, 5, 267)
-local homeToFishOffset = Vector3.new(132, 0, 406)
+-- Offset inicial (ajustável na hora pelo botão "Marcar Pesca")
+local homeToFishOffset = Vector3.new(-404, 0, 132)
+local fallbackHomePos = Vector3.new(-447, 5, -18)
 
 local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
 
 local isRunning = false
 local cycleCount = 0
 local lockedFishPos = nil
+local lastHomePos = nil
 
 -- Remove UI anterior caso o script seja executado novamente
 local existingGui = (gethui and gethui():FindFirstChild("FoxScriptsAutoFish")) or CoreGui:FindFirstChild("FoxScriptsAutoFish") or player:WaitForChild("PlayerGui"):FindFirstChild("FoxScriptsAutoFish")
@@ -32,8 +33,8 @@ screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 278, 0, 194)
-mainFrame.Position = UDim2.new(0, 16, 0.45, -97)
+mainFrame.Size = UDim2.new(0, 278, 0, 224)
+mainFrame.Position = UDim2.new(0, 16, 0.45, -112)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.22
 mainFrame.BorderSizePixel = 0
@@ -165,10 +166,24 @@ progressFill.BorderSizePixel = 0
 progressFill.Parent = progressBg
 Instance.new("UICorner", progressFill).CornerRadius = UDim.new(1, 0)
 
+-- Botão Marcar Pesca no Ponto Atual
+local markFishBtn = Instance.new("TextButton")
+markFishBtn.Name = "MarkFishButton"
+markFishBtn.Size = UDim2.new(1, -20, 0, 30)
+markFishBtn.Position = UDim2.new(0, 10, 0, 141)
+markFishBtn.BackgroundColor3 = Color3.fromRGB(58, 108, 198)
+markFishBtn.BackgroundTransparency = 0.16
+markFishBtn.Text = "Marcar Pesca"
+markFishBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+markFishBtn.Font = Enum.Font.GothamBold
+markFishBtn.TextSize = 11
+markFishBtn.Parent = mainFrame
+Instance.new("UICorner", markFishBtn).CornerRadius = UDim.new(0, 8)
+
 -- Botão Ativar / Desativar Loop
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Size = UDim2.new(1, -20, 0, 38)
-toggleBtn.Position = UDim2.new(0, 10, 1, -48)
+toggleBtn.Position = UDim2.new(0, 10, 1, -46)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(42, 165, 98)
 toggleBtn.BackgroundTransparency = 0.12
 toggleBtn.Text = "Ativar Loop"
@@ -238,7 +253,7 @@ local function waitSecondsInterruptible(seconds, labelPrefix, color, fillColor)
 	return isRunning
 end
 
-local function resolveInitialFishPos()
+local function fetchHomePosition()
 	local char = player.Character or player.CharacterAdded:Wait()
 	local root = char:WaitForChild("HumanoidRootPart")
 
@@ -261,8 +276,9 @@ local function resolveInitialFishPos()
 		task.wait(0.2)
 	end
 
-	local homePos = settled and root.Position or fallbackHomePos
-	return homePos + homeToFishOffset
+	local homePos = settled and root.Position or (lastHomePos or fallbackHomePos)
+	lastHomePos = homePos
+	return homePos
 end
 
 local function ensureAtFishPos()
@@ -270,16 +286,16 @@ local function ensureAtFishPos()
 	local root = char:WaitForChild("HumanoidRootPart")
 
 	if not lockedFishPos then
-		lockedFishPos = resolveInitialFishPos()
-		if not isRunning or not lockedFishPos then return false end
+		local homePos = fetchHomePosition()
+		if not isRunning or not homePos then return false end
 
+		lockedFishPos = homePos + homeToFishOffset
 		updateUI("Teleportando para pesca...", Color3.fromRGB(130, 195, 255), 0.35, Color3.fromRGB(130, 195, 255))
 		root.CFrame = CFrame.new(lockedFishPos)
 		task.wait(0.4)
 		return waitSecondsInterruptible(preFishDelay, "Preparando pesca", Color3.fromRGB(255, 195, 110), Color3.fromRGB(255, 165, 60))
 	end
 
-	-- Já teleportou uma vez: só puxa de volta se sair do raio permitido
 	local dist = (root.Position - lockedFishPos).Magnitude
 	if dist > maxDistance then
 		updateUI("Saiu do ponto! Voltando...", Color3.fromRGB(255, 180, 90), 0.35, Color3.fromRGB(255, 140, 50))
@@ -298,9 +314,28 @@ local function invokeFishingAction(actionName)
 	return ok, err
 end
 
+markFishBtn.MouseButton1Click:Connect(function()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+
+	local fishHere = Vector3.new(math.round(root.Position.X), math.round(root.Position.Y), math.round(root.Position.Z))
+	local refHome = lastHomePos or fallbackHomePos
+	homeToFishOffset = fishHere - refHome
+	lockedFishPos = fishHere
+
+	updateUI(string.format("Pesca marcada (%d, %d, %d)",
+		math.round(fishHere.X),
+		math.round(fishHere.Y),
+		math.round(fishHere.Z)), Color3.fromRGB(130, 215, 255), 0.5, Color3.fromRGB(90, 165, 255))
+end)
+
 toggleBtn.MouseButton1Click:Connect(function()
 	isRunning = not isRunning
 	if isRunning then
+		if not lockedFishPos then
+			lockedFishPos = nil
+		end
 		toggleBtn.Text = "Desativar Loop"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(210, 68, 68)
 		updateUI("Iniciando...", Color3.fromRGB(160, 235, 185), 0.05, Color3.fromRGB(255, 138, 43))
