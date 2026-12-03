@@ -22,8 +22,8 @@ screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 326, 0, 350)
-mainFrame.Position = UDim2.new(0, 12, 0.35, -175)
+mainFrame.Size = UDim2.new(0, 326, 0, 358)
+mainFrame.Position = UDim2.new(0, 12, 0.35, -179)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.20
 mainFrame.BorderSizePixel = 0
@@ -198,10 +198,11 @@ for n, b in pairs(tabs) do
 end
 
 -- Estado de inspeção e edição
-local inspectedInstance = player
+local lastWorldOrCustomTarget = nil
+local activeEditTarget = player
 local noclipEnabled = false
 local worldEntries = {}
-local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear Mundo'."
+local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear Tudo'."
 
 -- ================= ABA 1: PLAYER =================
 local playerTopActions = Instance.new("Frame")
@@ -298,20 +299,25 @@ editorCard.BorderSizePixel = 0
 editorCard.Parent = pages["Editor"]
 Instance.new("UICorner", editorCard).CornerRadius = UDim.new(0, 8)
 
-local editorTargetLbl = makeLabel(editorCard, "Alvo: Player (LocalPlayer)", 4, 6, 1, 18, Color3.fromRGB(255, 175, 95), Enum.Font.GothamBold, 10)
-local propKeyInput = makeInput(editorCard, "Nome da propriedade (ex: WalkSpeed, ClockTime)", "WalkSpeed", 0, 30, 1)
-local propValInput = makeInput(editorCard, "Valor (número, true/false, texto, x,y,z)", "", 0, 60, 1)
+-- Seletor rápido de alvo (Alvo do Mundo / Player / Humanoid / Root)
+local pickWorldBtn = makeBtn(editorCard, "Alvo", 0, 4, 0.25, 22, Color3.fromRGB(70, 85, 115))
+local pickPlayerBtn = makeBtn(editorCard, "Player", 0.25, 4, 0.25, 22, Color3.fromRGB(255, 138, 43))
+local pickHumBtn = makeBtn(editorCard, "Hum", 0.50, 4, 0.25, 22, Color3.fromRGB(115, 75, 185))
+local pickRootBtn = makeBtn(editorCard, "Root", 0.75, 4, 0.25, 22, Color3.fromRGB(55, 115, 175))
 
-local setPropBtn = makeBtn(editorCard, "Editar Propriedade", 0, 92, 0.5, 28, Color3.fromRGB(42, 165, 98))
-local setAttrBtn = makeBtn(editorCard, "Editar Atributo", 0.5, 92, 0.5, 28, Color3.fromRGB(58, 108, 198))
+local editorTargetLbl = makeLabel(editorCard, "Editando: Player (LocalPlayer)", 4, 30, 1, 18, Color3.fromRGB(255, 175, 95), Enum.Font.GothamBold, 10)
+local propKeyInput = makeInput(editorCard, "Propriedade (ex: WalkSpeed, JumpPower, CameraMaxZoomDistance)", "WalkSpeed", 0, 52, 1)
+local propValInput = makeInput(editorCard, "Novo valor (número, true/false, texto, x,y,z)", "", 0, 80, 1)
 
-local tpToTargetBtn = makeBtn(editorCard, "Teleportar p/ Alvo", 0, 126, 0.5, 28, Color3.fromRGB(130, 85, 195))
-local copyPathBtn = makeBtn(editorCard, "Copiar Caminho", 0.5, 126, 0.5, 28, Color3.fromRGB(70, 85, 110))
+local setPropBtn = makeBtn(editorCard, "Editar Propriedade", 0, 110, 0.5, 26, Color3.fromRGB(42, 165, 98))
+local setAttrBtn = makeBtn(editorCard, "Editar Atributo", 0.5, 110, 0.5, 26, Color3.fromRGB(58, 108, 198))
 
-local editorFeedbackLbl = makeLabel(editorCard, "Pronto para editar qualquer propriedade ou atributo.", 4, 162, 1, 36, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
+local tpToTargetBtn = makeBtn(editorCard, "Teleportar p/ Alvo", 0, 142, 0.5, 26, Color3.fromRGB(130, 85, 195))
+local copyPathBtn = makeBtn(editorCard, "Copiar Caminho", 0.5, 142, 0.5, 26, Color3.fromRGB(70, 85, 110))
+
+local editorFeedbackLbl = makeLabel(editorCard, "Escolha Alvo, Player, Hum ou Root e edite qualquer propriedade.", 4, 174, 1, 56, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
 editorFeedbackLbl.TextWrapped = true
 
--- Catálogo de propriedades testadas via pcall para descobrir dinamicamente o que existe no mundo/instância
 local probeProps = {
 	"Name", "ClassName", "DisplayName", "UserId", "AccountAge", "Team", "Neutral",
 	"RespawnLocation", "CameraMode", "CameraMinZoomDistance", "CameraMaxZoomDistance",
@@ -400,15 +406,12 @@ local function parseInputValue(raw, existingVal)
 	return trimmed
 end
 
-local function setTarget(inst)
+local function refreshDetailsFor(inst)
 	if not inst then return end
-	inspectedInstance = inst
-	editorTargetLbl.Text = string.format("Alvo: %s (%s)", inst.Name, inst.ClassName)
 
 	local childCount = 0
 	local descCount = 0
 	local remotes = {}
-	local attrsList = {}
 
 	pcall(function() childCount = #inst:GetChildren() end)
 	pcall(function() descCount = #inst:GetDescendants() end)
@@ -417,11 +420,6 @@ local function setTarget(inst)
 			if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
 				table.insert(remotes, d:GetFullName() .. " [" .. d.ClassName .. "]")
 			end
-		end
-	end)
-	pcall(function()
-		for k, v in pairs(inst:GetAttributes()) do
-			table.insert(attrsList, tostring(k) .. " = " .. formatVal(v))
 		end
 	end)
 
@@ -469,6 +467,33 @@ local function setTarget(inst)
 	local h = math.max(240, detailLbl.TextBounds.Y + 18)
 	detailLbl.Size = UDim2.new(1, -12, 0, h)
 	detailScroll.CanvasSize = UDim2.new(0, 0, 0, h)
+end
+
+local function selectEditTarget(inst, isFromWorld)
+	if not inst then
+		editorFeedbackLbl.Text = "Objeto indisponível no momento."
+		return
+	end
+	if isFromWorld then
+		lastWorldOrCustomTarget = inst
+	end
+	activeEditTarget = inst
+	editorTargetLbl.Text = string.format("Editando: %s (%s)", inst.Name, inst.ClassName)
+
+	local propName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
+	if propName ~= "" then
+		local ok, val = pcall(function() return inst[propName] end)
+		if ok and val ~= nil then
+			propValInput.Text = tostring(val)
+			editorFeedbackLbl.Text = string.format("%s.%s = %s", inst.Name, propName, formatVal(val))
+		else
+			editorFeedbackLbl.Text = "Alvo selecionado: " .. inst.Name
+		end
+	else
+		editorFeedbackLbl.Text = "Alvo selecionado: " .. inst.Name
+	end
+
+	refreshDetailsFor(inst)
 end
 
 local function scanWholeWorld()
@@ -554,7 +579,7 @@ local function scanWholeWorld()
 	for _, entry in ipairs(worldEntries) do
 		local b = makeBtn(worldScroll, entry.label, 0, 0, 1, 24, Color3.fromRGB(24, 29, 40))
 		b.MouseButton1Click:Connect(function()
-			setTarget(entry.inst)
+			selectEditTarget(entry.inst, true)
 			switchTab("Detalhes")
 		end)
 	end
@@ -563,7 +588,7 @@ local function scanWholeWorld()
 	editorFeedbackLbl.Text = string.format("Escaneado: %d itens listados | %d remotes.", #worldEntries, totalRemotes)
 end
 
--- Ações Player e Editor
+-- Botões da Aba Player
 noclipBtn.MouseButton1Click:Connect(function()
 	noclipEnabled = not noclipEnabled
 	noclipBtn.Text = noclipEnabled and "Noclip: ON" or "Noclip: OFF"
@@ -571,7 +596,7 @@ noclipBtn.MouseButton1Click:Connect(function()
 end)
 
 inspectPlayerBtn.MouseButton1Click:Connect(function()
-	setTarget(player)
+	selectEditTarget(player, false)
 	switchTab("Detalhes")
 end)
 
@@ -579,7 +604,7 @@ inspectHumBtn.MouseButton1Click:Connect(function()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
-		setTarget(hum)
+		selectEditTarget(hum, false)
 		switchTab("Detalhes")
 	end
 end)
@@ -603,13 +628,39 @@ tpCoordBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
+-- Botões de Seleção de Alvo na Aba Editor
+pickWorldBtn.MouseButton1Click:Connect(function()
+	if lastWorldOrCustomTarget then
+		selectEditTarget(lastWorldOrCustomTarget, false)
+	else
+		editorFeedbackLbl.Text = "Nenhum item do mundo selecionado ainda."
+	end
+end)
+
+pickPlayerBtn.MouseButton1Click:Connect(function()
+	selectEditTarget(player, false)
+end)
+
+pickHumBtn.MouseButton1Click:Connect(function()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	selectEditTarget(hum, false)
+end)
+
+pickRootBtn.MouseButton1Click:Connect(function()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	selectEditTarget(root, false)
+end)
+
+-- Edição na Aba Editor
 setPropBtn.MouseButton1Click:Connect(function()
-	if not inspectedInstance then return end
+	if not activeEditTarget then return end
 	local propName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
 	if propName == "" then return end
 
 	local okRead, curVal = pcall(function()
-		return inspectedInstance[propName]
+		return activeEditTarget[propName]
 	end)
 	local parsed = parseInputValue(propValInput.Text, okRead and curVal or nil)
 	if parsed == nil then
@@ -618,22 +669,23 @@ setPropBtn.MouseButton1Click:Connect(function()
 	end
 
 	local okWrite, err = pcall(function()
-		inspectedInstance[propName] = parsed
+		activeEditTarget[propName] = parsed
 	end)
 	if okWrite then
-		editorFeedbackLbl.Text = string.format("OK: %s.%s alterado!", inspectedInstance.Name, propName)
-		setTarget(inspectedInstance)
+		local afterVal = pcall(function() return activeEditTarget[propName] end) and formatVal(activeEditTarget[propName]) or tostring(parsed)
+		editorFeedbackLbl.Text = string.format("OK: %s.%s = %s", activeEditTarget.Name, propName, afterVal)
+		refreshDetailsFor(activeEditTarget)
 	else
 		editorFeedbackLbl.Text = "Erro: " .. tostring(err)
 	end
 end)
 
 setAttrBtn.MouseButton1Click:Connect(function()
-	if not inspectedInstance then return end
+	if not activeEditTarget then return end
 	local attrName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
 	if attrName == "" then return end
 
-	local curAttr = inspectedInstance:GetAttribute(attrName)
+	local curAttr = activeEditTarget:GetAttribute(attrName)
 	local parsed = parseInputValue(propValInput.Text, curAttr)
 	if parsed == nil then
 		editorFeedbackLbl.Text = "Valor inválido para atributo '" .. attrName .. "'."
@@ -641,11 +693,11 @@ setAttrBtn.MouseButton1Click:Connect(function()
 	end
 
 	local ok, err = pcall(function()
-		inspectedInstance:SetAttribute(attrName, parsed)
+		activeEditTarget:SetAttribute(attrName, parsed)
 	end)
 	if ok then
-		editorFeedbackLbl.Text = string.format("Atributo @%s salvo em %s!", attrName, inspectedInstance.Name)
-		setTarget(inspectedInstance)
+		editorFeedbackLbl.Text = string.format("Atributo @%s salvo em %s!", attrName, activeEditTarget.Name)
+		refreshDetailsFor(activeEditTarget)
 	else
 		editorFeedbackLbl.Text = "Erro atributo: " .. tostring(err)
 	end
@@ -654,27 +706,27 @@ end)
 tpToTargetBtn.MouseButton1Click:Connect(function()
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root or not inspectedInstance then return end
+	if not root or not activeEditTarget then return end
 
 	local pos = nil
 	pcall(function()
-		if inspectedInstance:IsA("BasePart") then
-			pos = inspectedInstance.Position + Vector3.new(0, 3, 0)
-		elseif inspectedInstance:IsA("Model") then
-			pos = inspectedInstance:GetPivot().Position + Vector3.new(0, 3, 0)
+		if activeEditTarget:IsA("BasePart") then
+			pos = activeEditTarget.Position + Vector3.new(0, 3, 0)
+		elseif activeEditTarget:IsA("Model") then
+			pos = activeEditTarget:GetPivot().Position + Vector3.new(0, 3, 0)
 		end
 	end)
 	if pos then
 		root.CFrame = CFrame.new(pos)
-		editorFeedbackLbl.Text = "Teleportado para " .. inspectedInstance.Name
+		editorFeedbackLbl.Text = "Teleportado para " .. activeEditTarget.Name
 	else
 		editorFeedbackLbl.Text = "Alvo sem posição física direta."
 	end
 end)
 
 copyPathBtn.MouseButton1Click:Connect(function()
-	if not inspectedInstance then return end
-	local path = inspectedInstance:GetFullName()
+	if not activeEditTarget then return end
+	local path = activeEditTarget:GetFullName()
 	if setclipboard then
 		setclipboard(path)
 		editorFeedbackLbl.Text = "Copiado: " .. path
