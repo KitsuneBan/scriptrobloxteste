@@ -22,8 +22,8 @@ screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 326, 0, 358)
-mainFrame.Position = UDim2.new(0, 12, 0.35, -179)
+mainFrame.Size = UDim2.new(0, 326, 0, 386)
+mainFrame.Position = UDim2.new(0, 12, 0.35, -193)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.20
 mainFrame.BorderSizePixel = 0
@@ -203,6 +203,7 @@ local activeEditTarget = player
 local noclipEnabled = false
 local worldEntries = {}
 local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear Tudo'."
+local availablePropItems = {} -- { name = "Position", kind = "prop"|"attr", rawVal = ... }
 
 -- ================= ABA 1: PLAYER =================
 local playerTopActions = Instance.new("Frame")
@@ -305,17 +306,36 @@ local pickPlayerBtn = makeBtn(editorCard, "Player", 0.25, 4, 0.25, 22, Color3.fr
 local pickHumBtn = makeBtn(editorCard, "Hum", 0.50, 4, 0.25, 22, Color3.fromRGB(115, 75, 185))
 local pickRootBtn = makeBtn(editorCard, "Root", 0.75, 4, 0.25, 22, Color3.fromRGB(55, 115, 175))
 
-local editorTargetLbl = makeLabel(editorCard, "Editando: Player (LocalPlayer)", 4, 30, 1, 18, Color3.fromRGB(255, 175, 95), Enum.Font.GothamBold, 10)
-local propKeyInput = makeInput(editorCard, "Propriedade (ex: WalkSpeed, JumpPower, CameraMaxZoomDistance)", "WalkSpeed", 0, 52, 1)
-local propValInput = makeInput(editorCard, "Novo valor (número, true/false, texto, x,y,z)", "", 0, 80, 1)
+local editorTargetLbl = makeLabel(editorCard, "Editando: Player (LocalPlayer)", 4, 28, 1, 16, Color3.fromRGB(255, 175, 95), Enum.Font.GothamBold, 10)
 
-local setPropBtn = makeBtn(editorCard, "Editar Propriedade", 0, 110, 0.5, 26, Color3.fromRGB(42, 165, 98))
-local setAttrBtn = makeBtn(editorCard, "Editar Atributo", 0.5, 110, 0.5, 26, Color3.fromRGB(58, 108, 198))
+-- Filtro com autocompletar + propriedade selecionada
+local propSearchInput = makeInput(editorCard, "Pesquisar prop (ex: Posi, Walk)", "", 0, 46, 0.52)
+local selectedPropBox = makeInput(editorCard, "Propriedade", "", 0.52, 46, 0.48)
 
-local tpToTargetBtn = makeBtn(editorCard, "Teleportar p/ Alvo", 0, 142, 0.5, 26, Color3.fromRGB(130, 85, 195))
-local copyPathBtn = makeBtn(editorCard, "Copiar Caminho", 0.5, 142, 0.5, 26, Color3.fromRGB(70, 85, 110))
+-- SelectBox rolável com propriedades disponíveis filtradas
+local propSelectScroll = Instance.new("ScrollingFrame")
+propSelectScroll.Size = UDim2.new(1, -8, 0, 74)
+propSelectScroll.Position = UDim2.new(0, 4, 0, 73)
+propSelectScroll.BackgroundColor3 = Color3.fromRGB(12, 15, 22)
+propSelectScroll.BackgroundTransparency = 0.25
+propSelectScroll.BorderSizePixel = 0
+propSelectScroll.ScrollBarThickness = 3
+propSelectScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+propSelectScroll.Parent = editorCard
+Instance.new("UICorner", propSelectScroll).CornerRadius = UDim.new(0, 6)
 
-local editorFeedbackLbl = makeLabel(editorCard, "Escolha Alvo, Player, Hum ou Root e edite qualquer propriedade.", 4, 174, 1, 56, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
+local propSelectLayout = Instance.new("UIListLayout", propSelectScroll)
+propSelectLayout.Padding = UDim.new(0, 2)
+
+-- Novo valor + ações
+local propValInput = makeInput(editorCard, "Novo valor (número, true/false, texto, x,y,z)", "", 0, 151, 1)
+
+local setPropBtn = makeBtn(editorCard, "Salvar Valor", 0, 179, 0.5, 25, Color3.fromRGB(42, 165, 98))
+local tpToTargetBtn = makeBtn(editorCard, "TP p/ Alvo", 0.5, 179, 0.5, 25, Color3.fromRGB(130, 85, 195))
+
+local copyPathBtn = makeBtn(editorCard, "Copiar Caminho", 0, 208, 1, 24, Color3.fromRGB(70, 85, 110))
+
+local editorFeedbackLbl = makeLabel(editorCard, "Digite parte do nome (ex: Posi) ou toque na lista.", 4, 235, 1, 34, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
 editorFeedbackLbl.TextWrapped = true
 
 local probeProps = {
@@ -349,16 +369,34 @@ local function formatVal(v)
 	return tostring(v)
 end
 
-local function collectAllProperties(inst)
-	local found = {}
-	if not inst then return found end
+local function formatEditableVal(v)
+	local t = typeof(v)
+	if t == "Vector3" then
+		return string.format("%d, %d, %d", math.round(v.X), math.round(v.Y), math.round(v.Z))
+	elseif t == "CFrame" then
+		local p = v.Position
+		return string.format("%d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z))
+	elseif t == "EnumItem" then
+		return v.Name
+	end
+	return tostring(v)
+end
+
+local function collectAvailableItems(inst)
+	local items = {}
+	if not inst then return items end
 
 	for _, prop in ipairs(probeProps) do
 		local ok, val = pcall(function()
 			return inst[prop]
 		end)
 		if ok then
-			table.insert(found, string.format("%s = %s", prop, formatVal(val)))
+			table.insert(items, {
+				name = prop,
+				kind = "prop",
+				display = string.format("%s = %s", prop, formatVal(val)),
+				rawVal = val
+			})
 		end
 	end
 
@@ -367,11 +405,80 @@ local function collectAllProperties(inst)
 	end)
 	if okAttrs and type(attrs) == "table" then
 		for k, v in pairs(attrs) do
-			table.insert(found, string.format("@%s = %s", tostring(k), formatVal(v)))
+			table.insert(items, {
+				name = tostring(k),
+				kind = "attr",
+				display = string.format("@%s = %s", tostring(k), formatVal(v)),
+				rawVal = v
+			})
 		end
 	end
 
-	return found
+	return items
+end
+
+local function pickPropertyItem(item, shouldAutoCompleteSearch)
+	if not item then return end
+	selectedPropBox.Text = item.name
+	propValInput.Text = formatEditableVal(item.rawVal)
+	if shouldAutoCompleteSearch then
+		propSearchInput.Text = item.name
+	end
+	editorFeedbackLbl.Text = string.format("%s -> %s", item.name, formatVal(item.rawVal))
+end
+
+local function rebuildPropertySelectBox(autoCompleteTyped)
+	for _, c in ipairs(propSelectScroll:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+
+	availablePropItems = collectAvailableItems(activeEditTarget)
+	local query = string.match(propSearchInput.Text or "", "^%s*(.-)%s*$") or ""
+	local qLower = string.lower(query)
+
+	local matches = {}
+	local prefixMatch = nil
+
+	for _, item in ipairs(availablePropItems) do
+		local nLower = string.lower(item.name)
+		local dLower = string.lower(item.display)
+		if qLower == "" or string.find(nLower, qLower, 1, true) or string.find(dLower, qLower, 1, true) then
+			table.insert(matches, item)
+			if not prefixMatch and qLower ~= "" and string.sub(nLower, 1, #qLower) == qLower then
+				prefixMatch = item
+			end
+		end
+	end
+
+	if autoCompleteTyped and prefixMatch then
+		selectedPropBox.Text = prefixMatch.name
+		propValInput.Text = formatEditableVal(prefixMatch.rawVal)
+	elseif #matches == 1 and qLower ~= "" then
+		selectedPropBox.Text = matches[1].name
+		propValInput.Text = formatEditableVal(matches[1].rawVal)
+	end
+
+	for _, m in ipairs(matches) do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(1, -4, 0, 20)
+		b.BackgroundColor3 = (m.name == selectedPropBox.Text) and Color3.fromRGB(60, 42, 22) or Color3.fromRGB(24, 29, 40)
+		b.BackgroundTransparency = 0.15
+		b.Text = m.display
+		b.TextColor3 = Color3.fromRGB(230, 238, 250)
+		b.Font = Enum.Font.Code
+		b.TextSize = 9
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextTruncate = Enum.TextTruncate.AtEnd
+		b.Parent = propSelectScroll
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+
+		b.MouseButton1Click:Connect(function()
+			pickPropertyItem(m, true)
+			rebuildPropertySelectBox(false)
+		end)
+	end
+
+	propSelectScroll.CanvasSize = UDim2.new(0, 0, 0, #matches * 22)
 end
 
 local function parseInputValue(raw, existingVal)
@@ -437,7 +544,7 @@ local function refreshDetailsFor(inst)
 	local fullPath = "--"
 	pcall(function() fullPath = inst:GetFullName() end)
 
-	local propsList = collectAllProperties(inst)
+	local items = collectAvailableItems(inst)
 
 	local lines = {
 		"Nome: " .. inst.Name,
@@ -448,8 +555,8 @@ local function refreshDetailsFor(inst)
 		"",
 		"[ PROPRIEDADES & ATRIBUTOS ]",
 	}
-	for _, item in ipairs(propsList) do
-		table.insert(lines, item)
+	for _, it in ipairs(items) do
+		table.insert(lines, it.display)
 	end
 
 	if #remotes > 0 then
@@ -480,19 +587,7 @@ local function selectEditTarget(inst, isFromWorld)
 	activeEditTarget = inst
 	editorTargetLbl.Text = string.format("Editando: %s (%s)", inst.Name, inst.ClassName)
 
-	local propName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
-	if propName ~= "" then
-		local ok, val = pcall(function() return inst[propName] end)
-		if ok and val ~= nil then
-			propValInput.Text = tostring(val)
-			editorFeedbackLbl.Text = string.format("%s.%s = %s", inst.Name, propName, formatVal(val))
-		else
-			editorFeedbackLbl.Text = "Alvo selecionado: " .. inst.Name
-		end
-	else
-		editorFeedbackLbl.Text = "Alvo selecionado: " .. inst.Name
-	end
-
+	rebuildPropertySelectBox(false)
 	refreshDetailsFor(inst)
 end
 
@@ -588,6 +683,11 @@ local function scanWholeWorld()
 	editorFeedbackLbl.Text = string.format("Escaneado: %d itens listados | %d remotes.", #worldEntries, totalRemotes)
 end
 
+-- Autocompletar ao digitar no filtro de propriedade
+propSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
+	rebuildPropertySelectBox(true)
+end)
+
 -- Botões da Aba Player
 noclipBtn.MouseButton1Click:Connect(function()
 	noclipEnabled = not noclipEnabled
@@ -653,53 +753,50 @@ pickRootBtn.MouseButton1Click:Connect(function()
 	selectEditTarget(root, false)
 end)
 
--- Edição na Aba Editor
+-- Salvar propriedade ou atributo selecionado
 setPropBtn.MouseButton1Click:Connect(function()
 	if not activeEditTarget then return end
-	local propName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
+	local propName = string.match(selectedPropBox.Text or "", "^%s*(.-)%s*$") or ""
 	if propName == "" then return end
 
 	local okRead, curVal = pcall(function()
 		return activeEditTarget[propName]
 	end)
-	local parsed = parseInputValue(propValInput.Text, okRead and curVal or nil)
-	if parsed == nil then
-		editorFeedbackLbl.Text = "Valor inválido para '" .. propName .. "'."
-		return
-	end
 
-	local okWrite, err = pcall(function()
-		activeEditTarget[propName] = parsed
-	end)
-	if okWrite then
-		local afterVal = pcall(function() return activeEditTarget[propName] end) and formatVal(activeEditTarget[propName]) or tostring(parsed)
-		editorFeedbackLbl.Text = string.format("OK: %s.%s = %s", activeEditTarget.Name, propName, afterVal)
-		refreshDetailsFor(activeEditTarget)
+	if okRead then
+		local parsed = parseInputValue(propValInput.Text, curVal)
+		if parsed == nil then
+			editorFeedbackLbl.Text = "Valor inválido para '" .. propName .. "'."
+			return
+		end
+		local okWrite, err = pcall(function()
+			activeEditTarget[propName] = parsed
+		end)
+		if okWrite then
+			local afterVal = pcall(function() return activeEditTarget[propName] end) and formatVal(activeEditTarget[propName]) or tostring(parsed)
+			editorFeedbackLbl.Text = string.format("OK: %s.%s = %s", activeEditTarget.Name, propName, afterVal)
+			rebuildPropertySelectBox(false)
+			refreshDetailsFor(activeEditTarget)
+		else
+			editorFeedbackLbl.Text = "Erro: " .. tostring(err)
+		end
 	else
-		editorFeedbackLbl.Text = "Erro: " .. tostring(err)
-	end
-end)
-
-setAttrBtn.MouseButton1Click:Connect(function()
-	if not activeEditTarget then return end
-	local attrName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
-	if attrName == "" then return end
-
-	local curAttr = activeEditTarget:GetAttribute(attrName)
-	local parsed = parseInputValue(propValInput.Text, curAttr)
-	if parsed == nil then
-		editorFeedbackLbl.Text = "Valor inválido para atributo '" .. attrName .. "'."
-		return
-	end
-
-	local ok, err = pcall(function()
-		activeEditTarget:SetAttribute(attrName, parsed)
-	end)
-	if ok then
-		editorFeedbackLbl.Text = string.format("Atributo @%s salvo em %s!", attrName, activeEditTarget.Name)
-		refreshDetailsFor(activeEditTarget)
-	else
-		editorFeedbackLbl.Text = "Erro atributo: " .. tostring(err)
+		local curAttr = activeEditTarget:GetAttribute(propName)
+		local parsed = parseInputValue(propValInput.Text, curAttr)
+		if parsed == nil then
+			editorFeedbackLbl.Text = "Valor inválido para atributo '" .. propName .. "'."
+			return
+		end
+		local okAttr, errAttr = pcall(function()
+			activeEditTarget:SetAttribute(propName, parsed)
+		end)
+		if okAttr then
+			editorFeedbackLbl.Text = string.format("Atributo @%s salvo!", propName)
+			rebuildPropertySelectBox(false)
+			refreshDetailsFor(activeEditTarget)
+		else
+			editorFeedbackLbl.Text = "Erro atributo: " .. tostring(errAttr)
+		end
 	end
 end)
 
@@ -763,14 +860,14 @@ loopConn = RunService.Stepped:Connect(function(_, dt)
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 
 	local pLines = { "[ PLAYER ]" }
-	for _, prop in ipairs(collectAllProperties(player)) do
-		table.insert(pLines, prop)
+	for _, it in ipairs(collectAvailableItems(player)) do
+		table.insert(pLines, it.display)
 	end
 
 	table.insert(pLines, "\n[ HUMANOID ]")
 	if hum then
-		for _, prop in ipairs(collectAllProperties(hum)) do
-			table.insert(pLines, prop)
+		for _, it in ipairs(collectAvailableItems(hum)) do
+			table.insert(pLines, it.display)
 		end
 		local okSt, st = pcall(function() return hum:GetState().Name end)
 		table.insert(pLines, "State = " .. (okSt and st or "--"))
@@ -780,8 +877,8 @@ loopConn = RunService.Stepped:Connect(function(_, dt)
 
 	table.insert(pLines, "\n[ ROOT ]")
 	if root then
-		for _, prop in ipairs(collectAllProperties(root)) do
-			table.insert(pLines, prop)
+		for _, it in ipairs(collectAvailableItems(root)) do
+			table.insert(pLines, it.display)
 		end
 	else
 		table.insert(pLines, "<sem root>")
@@ -798,4 +895,8 @@ closeBtn.MouseButton1Click:Connect(function()
 	noclipEnabled = false
 	if loopConn then loopConn:Disconnect() end
 	screenGui:Destroy()
+end)
+
+task.defer(function()
+	rebuildPropertySelectBox(false)
 end)
