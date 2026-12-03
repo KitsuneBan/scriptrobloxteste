@@ -22,8 +22,8 @@ screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 326, 0, 386)
-mainFrame.Position = UDim2.new(0, 12, 0.35, -193)
+mainFrame.Size = UDim2.new(0, 326, 0, 396)
+mainFrame.Position = UDim2.new(0, 12, 0.35, -198)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.20
 mainFrame.BorderSizePixel = 0
@@ -202,8 +202,10 @@ local lastWorldOrCustomTarget = nil
 local activeEditTarget = player
 local noclipEnabled = false
 local worldEntries = {}
+local worldPage = 1
+local worldPageSize = 50
 local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear Tudo'."
-local availablePropItems = {} -- { name = "Position", kind = "prop"|"attr", rawVal = ... }
+local availablePropItems = {}
 
 -- ================= ABA 1: PLAYER =================
 local playerTopActions = Instance.new("Frame")
@@ -250,12 +252,16 @@ playerPropsLbl.TextYAlignment = Enum.TextYAlignment.Top
 playerPropsLbl.Parent = playerScroll
 
 -- ================= ABA 2: MUNDO =================
-local filterBox = makeInput(pages["Mundo"], "Filtrar nome/classe (ex: plot, remote, part)", "", 0, 0, 0.65)
+local filterBox = makeInput(pages["Mundo"], "Filtrar nome/classe (vazio = tudo)", "", 0, 0, 0.65)
 local scanWorldBtn = makeBtn(pages["Mundo"], "Escanear Tudo", 0.65, 0, 0.35, 24, Color3.fromRGB(58, 108, 198))
 
+local prevPageBtn = makeBtn(pages["Mundo"], "< Ant", 0, 28, 0.25, 22, Color3.fromRGB(40, 48, 65))
+local pageInfoLbl = makeLabel(pages["Mundo"], "Pág 1/1 (0)", 84, 30, 0.50, 18, Color3.fromRGB(190, 205, 225), Enum.Font.GothamBold, 10)
+local nextPageBtn = makeBtn(pages["Mundo"], "Próx >", 0.75, 28, 0.25, 22, Color3.fromRGB(40, 48, 65))
+
 local worldScroll = Instance.new("ScrollingFrame")
-worldScroll.Size = UDim2.new(1, 0, 1, -30)
-worldScroll.Position = UDim2.new(0, 0, 0, 30)
+worldScroll.Size = UDim2.new(1, 0, 1, -54)
+worldScroll.Position = UDim2.new(0, 0, 0, 54)
 worldScroll.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
 worldScroll.BackgroundTransparency = 0.48
 worldScroll.BorderSizePixel = 0
@@ -300,7 +306,6 @@ editorCard.BorderSizePixel = 0
 editorCard.Parent = pages["Editor"]
 Instance.new("UICorner", editorCard).CornerRadius = UDim.new(0, 8)
 
--- Seletor rápido de alvo (Alvo do Mundo / Player / Humanoid / Root)
 local pickWorldBtn = makeBtn(editorCard, "Alvo", 0, 4, 0.25, 22, Color3.fromRGB(70, 85, 115))
 local pickPlayerBtn = makeBtn(editorCard, "Player", 0.25, 4, 0.25, 22, Color3.fromRGB(255, 138, 43))
 local pickHumBtn = makeBtn(editorCard, "Hum", 0.50, 4, 0.25, 22, Color3.fromRGB(115, 75, 185))
@@ -308,11 +313,9 @@ local pickRootBtn = makeBtn(editorCard, "Root", 0.75, 4, 0.25, 22, Color3.fromRG
 
 local editorTargetLbl = makeLabel(editorCard, "Editando: Player (LocalPlayer)", 4, 28, 1, 16, Color3.fromRGB(255, 175, 95), Enum.Font.GothamBold, 10)
 
--- Filtro com autocompletar + propriedade selecionada
 local propSearchInput = makeInput(editorCard, "Pesquisar prop (ex: Posi, Walk)", "", 0, 46, 0.52)
 local selectedPropBox = makeInput(editorCard, "Propriedade", "", 0.52, 46, 0.48)
 
--- SelectBox rolável com propriedades disponíveis filtradas
 local propSelectScroll = Instance.new("ScrollingFrame")
 propSelectScroll.Size = UDim2.new(1, -8, 0, 74)
 propSelectScroll.Position = UDim2.new(0, 4, 0, 73)
@@ -327,7 +330,6 @@ Instance.new("UICorner", propSelectScroll).CornerRadius = UDim.new(0, 6)
 local propSelectLayout = Instance.new("UIListLayout", propSelectScroll)
 propSelectLayout.Padding = UDim.new(0, 2)
 
--- Novo valor + ações
 local propValInput = makeInput(editorCard, "Novo valor (número, true/false, texto, x,y,z)", "", 0, 151, 1)
 
 local setPropBtn = makeBtn(editorCard, "Salvar Valor", 0, 179, 0.5, 25, Color3.fromRGB(42, 165, 98))
@@ -335,7 +337,7 @@ local tpToTargetBtn = makeBtn(editorCard, "TP p/ Alvo", 0.5, 179, 0.5, 25, Color
 
 local copyPathBtn = makeBtn(editorCard, "Copiar Caminho", 0, 208, 1, 24, Color3.fromRGB(70, 85, 110))
 
-local editorFeedbackLbl = makeLabel(editorCard, "Digite parte do nome (ex: Posi) ou toque na lista.", 4, 235, 1, 34, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
+local editorFeedbackLbl = makeLabel(editorCard, "Digite parte do nome (ex: Posi) ou toque na lista.", 4, 235, 1, 40, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
 editorFeedbackLbl.TextWrapped = true
 
 local probeProps = {
@@ -591,11 +593,37 @@ local function selectEditTarget(inst, isFromWorld)
 	refreshDetailsFor(inst)
 end
 
-local function scanWholeWorld()
+local function renderWorldPage()
 	for _, c in ipairs(worldScroll:GetChildren()) do
 		if c:IsA("TextButton") then c:Destroy() end
 	end
+
+	local total = #worldEntries
+	local maxPages = math.max(1, math.ceil(total / worldPageSize))
+	worldPage = math.clamp(worldPage, 1, maxPages)
+
+	local startIdx = ((worldPage - 1) * worldPageSize) + 1
+	local endIdx = math.min(total, worldPage * worldPageSize)
+
+	pageInfoLbl.Text = string.format("Pág %d/%d (%d)", worldPage, maxPages, total)
+
+	local shown = 0
+	for i = startIdx, endIdx do
+		local entry = worldEntries[i]
+		shown += 1
+		local b = makeBtn(worldScroll, entry.label, 0, 0, 1, 24, Color3.fromRGB(24, 29, 40))
+		b.MouseButton1Click:Connect(function()
+			selectEditTarget(entry.inst, true)
+			switchTab("Detalhes")
+		end)
+	end
+
+	worldScroll.CanvasSize = UDim2.new(0, 0, 0, shown * 28)
+end
+
+local function scanWholeWorld()
 	worldEntries = {}
+	worldPage = 1
 
 	local query = string.lower(string.match(filterBox.Text or "", "^%s*(.-)%s*$") or "")
 	local char = player.Character
@@ -620,7 +648,7 @@ local function scanWholeWorld()
 			or string.find(string.lower(name), query, 1, true) ~= nil
 			or string.find(string.lower(cls), query, 1, true) ~= nil
 
-		if matchFilter and #worldEntries < 60 then
+		if matchFilter then
 			local distStr = ""
 			local p = nil
 			pcall(function()
@@ -671,17 +699,24 @@ local function scanWholeWorld()
 		totalWorkspace, totalReplicated, totalLighting, totalRemotes, table.concat(topStr, ", ")
 	)
 
-	for _, entry in ipairs(worldEntries) do
-		local b = makeBtn(worldScroll, entry.label, 0, 0, 1, 24, Color3.fromRGB(24, 29, 40))
-		b.MouseButton1Click:Connect(function()
-			selectEditTarget(entry.inst, true)
-			switchTab("Detalhes")
-		end)
-	end
-
-	worldScroll.CanvasSize = UDim2.new(0, 0, 0, #worldEntries * 28)
-	editorFeedbackLbl.Text = string.format("Escaneado: %d itens listados | %d remotes.", #worldEntries, totalRemotes)
+	renderWorldPage()
+	editorFeedbackLbl.Text = string.format("Varredura completa: %d itens | %d remotes.", #worldEntries, totalRemotes)
 end
+
+prevPageBtn.MouseButton1Click:Connect(function()
+	if worldPage > 1 then
+		worldPage -= 1
+		renderWorldPage()
+	end
+end)
+
+nextPageBtn.MouseButton1Click:Connect(function()
+	local maxPages = math.max(1, math.ceil(#worldEntries / worldPageSize))
+	if worldPage < maxPages then
+		worldPage += 1
+		renderWorldPage()
+	end
+end)
 
 -- Autocompletar ao digitar no filtro de propriedade
 propSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
