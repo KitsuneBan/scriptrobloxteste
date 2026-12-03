@@ -4,15 +4,20 @@ local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 local maxDistance = 5
-local dockOffset = Vector3.new(-5, 0, 21) -- Ajuste calculado: (315, 5, 672) - (320, 5, 651)
-local useDockOrientation = true -- Mantém o offset alinhado à rotação do Dock
+
+-- Deslocamento direto calculado: Alvo (315, 5, 672) - Dock (320, 5, 651)
+local dockOffset = Vector3.new(-5, 0, 21)
+
+-- Se quiser forçar o sinal de cada componente de dockOffset de acordo com a coordenada do Dock:
+-- ex.: se dockPos.X < 0 usa -math.abs(offset.X), se dockPos.X > 0 usa +math.abs(offset.X)
+local matchCoordinateSign = false
 
 local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
 
 local isRunning = false
 local cycleCount = 0
 local activePlotName = "--"
-local cachedTargetCFrame = nil
+local cachedTargetPos = nil
 
 -- Remove UI anterior caso o script seja executado novamente
 local existingGui = (gethui and gethui():FindFirstChild("AutoFishHUD")) or CoreGui:FindFirstChild("AutoFishHUD") or player:WaitForChild("PlayerGui"):FindFirstChild("AutoFishHUD")
@@ -134,23 +139,39 @@ local function updateStatus(text, color)
 	infoLabel.Text = string.format("Ciclos: %d  |  Plot: %s", cycleCount, activePlotName)
 end
 
-local function extractCFrame(inst)
-	if not inst then return nil end
-	if inst:IsA("Model") then
-		return inst:GetPivot()
-	elseif inst:IsA("BasePart") then
-		return inst.CFrame
-	end
-	return nil
+local function signOf(n)
+	if n > 0 then return 1
+	elseif n < 0 then return -1
+	else return 0 end
 end
 
-local function computeAdjustedCFrame(dockCFrame)
-	if useDockOrientation then
-		local worldPos = dockCFrame:PointToWorldSpace(dockOffset)
-		return CFrame.new(worldPos)
-	else
-		return CFrame.new(dockCFrame.Position + dockOffset)
+local function applySignAxis(baseCoord, offsetComponent)
+	if not matchCoordinateSign then
+		return baseCoord + offsetComponent
 	end
+	local s = signOf(baseCoord)
+	if s == 0 then
+		return baseCoord + offsetComponent
+	end
+	return baseCoord + (math.abs(offsetComponent) * s)
+end
+
+local function computeAdjustedPosition(dockPos)
+	return Vector3.new(
+		applySignAxis(dockPos.X, dockOffset.X),
+		dockPos.Y + dockOffset.Y,
+		applySignAxis(dockPos.Z, dockOffset.Z)
+	)
+end
+
+local function extractPosition(inst)
+	if not inst then return nil end
+	if inst:IsA("Model") then
+		return inst:GetPivot().Position
+	elseif inst:IsA("BasePart") then
+		return inst.Position
+	end
+	return nil
 end
 
 local function isPlotName(name)
@@ -162,14 +183,14 @@ local function findDockInPlot(plot)
 	local pond = estate and estate:FindFirstChild("Pond")
 	local dock = pond and pond:FindFirstChild("Dock")
 	if dock then
-		local cf = extractCFrame(dock)
-		if cf then return cf end
+		local pos = extractPosition(dock)
+		if pos then return pos end
 	end
 
 	for _, desc in ipairs(plot:GetDescendants()) do
 		if string.lower(desc.Name) == "dock" then
-			local cf = extractCFrame(desc)
-			if cf then return cf end
+			local pos = extractPosition(desc)
+			if pos then return pos end
 		end
 	end
 
@@ -181,7 +202,7 @@ local function scanPlotsAndDock()
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
 	local refPos = rootPart and rootPart.Position
 
-	local closestCFrame = nil
+	local closestPos = nil
 	local closestPlot = "--"
 	local shortestDist = math.huge
 	local plotsFound = 0
@@ -189,33 +210,33 @@ local function scanPlotsAndDock()
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		if isPlotName(obj.Name) then
 			plotsFound += 1
-			local dockCF = findDockInPlot(obj)
-			if dockCF then
-				local targetCF = computeAdjustedCFrame(dockCF)
+			local dockPos = findDockInPlot(obj)
+			if dockPos then
+				local targetPos = computeAdjustedPosition(dockPos)
 				if not refPos then
-					return targetCF, obj.Name, plotsFound
+					return targetPos, obj.Name, plotsFound
 				end
-				local dist = (targetCF.Position - refPos).Magnitude
+				local dist = (targetPos - refPos).Magnitude
 				if dist < shortestDist then
 					shortestDist = dist
-					closestCFrame = targetCF
+					closestPos = targetPos
 					closestPlot = obj.Name
 				end
 			end
 		end
 	end
 
-	return closestCFrame, closestPlot, plotsFound
+	return closestPos, closestPlot, plotsFound
 end
 
-local function teleportIfNeeded(targetCF)
+local function teleportIfNeeded(targetPos)
 	local character = player.Character or player.CharacterAdded:Wait()
 	local rootPart = character:WaitForChild("HumanoidRootPart")
 
-	local distance = (rootPart.Position - targetCF.Position).Magnitude
+	local distance = (rootPart.Position - targetPos).Magnitude
 	if distance > maxDistance then
 		updateStatus("Teleportando para o ponto...", Color3.fromRGB(130, 195, 255))
-		rootPart.CFrame = targetCF
+		rootPart.CFrame = CFrame.new(targetPos)
 		task.wait(0.5)
 	else
 		updateStatus("Já no ponto (sem teleporte)", Color3.fromRGB(165, 225, 185))
@@ -225,15 +246,15 @@ end
 -- 1) Busca imediata e contínua assim que o script executa
 task.spawn(function()
 	while screenGui.Parent do
-		local targetCF, plotName, plotsFound = scanPlotsAndDock()
-		if targetCF then
-			cachedTargetCFrame = targetCF
+		local targetPos, plotName, plotsFound = scanPlotsAndDock()
+		if targetPos then
+			cachedTargetPos = targetPos
 			activePlotName = plotName
 			if not isRunning then
 				updateStatus(string.format("Pronto (%s)", plotName), Color3.fromRGB(150, 230, 180))
 			end
 		else
-			cachedTargetCFrame = nil
+			cachedTargetPos = nil
 			if not isRunning then
 				if plotsFound > 0 then
 					updateStatus(string.format("%d Plot(s), aguardando Dock...", plotsFound), Color3.fromRGB(255, 200, 110))
@@ -250,19 +271,19 @@ end)
 task.spawn(function()
 	while screenGui.Parent do
 		if isRunning then
-			local targetCF, plotName = scanPlotsAndDock()
-			targetCF = targetCF or cachedTargetCFrame
+			local targetPos, plotName = scanPlotsAndDock()
+			targetPos = targetPos or cachedTargetPos
 			if plotName ~= "--" then
 				activePlotName = plotName
 			end
 
-			if not targetCF then
+			if not targetPos then
 				updateStatus("Aguardando Dock carregar...", Color3.fromRGB(255, 130, 130))
 				task.wait(1)
 				continue
 			end
 
-			teleportIfNeeded(targetCF)
+			teleportIfNeeded(targetPos)
 			if not isRunning then continue end
 
 			updateStatus("Lançando vara (fishCast)...", Color3.fromRGB(255, 220, 120))
@@ -302,7 +323,7 @@ toggleBtn.MouseButton1Click:Connect(function()
 	else
 		toggleBtn.Text = "Ativar Loop"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
-		if cachedTargetCFrame then
+		if cachedTargetPos then
 			updateStatus(string.format("Pausado (%s)", activePlotName), Color3.fromRGB(190, 200, 215))
 		else
 			updateStatus("Pausado • Procurando Plots...", Color3.fromRGB(190, 200, 215))
