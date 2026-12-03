@@ -1,0 +1,24 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local targetPosition = Vector3.new(-852, 5, 114)
+local maxDistance = 5 -- Distância máxima (em studs) para considerar que já está no local
+local actionRemote = ReplicatedStorage:WaitForChild("RunAFarm"):WaitForChild("Remotes"):WaitForChild("Action")
+
+local function teleportTo(pos)
+	local character = player.Character or player.CharacterAdded:Wait()
+	local rootPart = character:WaitForChild("HumanoidRootPart")
+
+	local distance = (rootPart.Position - pos).Magnitude
+	if distance > maxDistance then
+		rootPart.CFrame = CFrame.new(pos)
+		task.wait(0.5)
+	end
+end
+
+teleportTo(targetPosition)
+
+actionRemote:InvokeServer("fishCast")
+task.wait(5)
+actionRemote:InvokeServer("fishReel")
