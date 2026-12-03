@@ -1,24 +1,29 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 
-local existingGui = (gethui and gethui():FindFirstChild("FoxScriptsPlayerProps"))
-	or CoreGui:FindFirstChild("FoxScriptsPlayerProps")
-	or player:WaitForChild("PlayerGui"):FindFirstChild("FoxScriptsPlayerProps")
+-- Remove UI anterior caso rode novamente
+local existingGui = (gethui and gethui():FindFirstChild("FoxScriptsUniversal"))
+	or CoreGui:FindFirstChild("FoxScriptsUniversal")
+	or player:WaitForChild("PlayerGui"):FindFirstChild("FoxScriptsUniversal")
 if existingGui then
 	existingGui:Destroy()
 end
 
+-- Interface Translúcida e Arrastável (FoxScripts Universal)
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "FoxScriptsPlayerProps"
+screenGui.Name = "FoxScriptsUniversal"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 320, 0, 340)
-mainFrame.Position = UDim2.new(0, 14, 0.35, -170)
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 326, 0, 350)
+mainFrame.Position = UDim2.new(0, 12, 0.35, -175)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.20
 mainFrame.BorderSizePixel = 0
@@ -32,46 +37,118 @@ stroke.Color = Color3.fromRGB(255, 138, 43)
 stroke.Transparency = 0.65
 stroke.Thickness = 1.2
 
+-- Cabeçalho
+local headerBar = Instance.new("Frame")
+headerBar.Size = UDim2.new(1, -16, 0, 28)
+headerBar.Position = UDim2.new(0, 8, 0, 6)
+headerBar.BackgroundTransparency = 1
+headerBar.Parent = mainFrame
+
+local dot = Instance.new("Frame")
+dot.Size = UDim2.new(0, 8, 0, 8)
+dot.Position = UDim2.new(0, 2, 0.5, -4)
+dot.BackgroundColor3 = Color3.fromRGB(255, 128, 32)
+dot.BorderSizePixel = 0
+dot.Parent = headerBar
+Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -70, 0, 26)
-titleLabel.Position = UDim2.new(0, 10, 0, 6)
+titleLabel.Size = UDim2.new(0.58, 0, 1, 0)
+titleLabel.Position = UDim2.new(0, 16, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "FoxScripts • Player Props"
+titleLabel.Text = "FoxScripts"
 titleLabel.TextColor3 = Color3.fromRGB(255, 155, 65)
 titleLabel.Font = Enum.Font.GothamBlack
-titleLabel.TextSize = 13
+titleLabel.TextSize = 14
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Parent = mainFrame
+titleLabel.Parent = headerBar
+
+local badge = Instance.new("TextLabel")
+badge.Size = UDim2.new(0.28, 0, 0, 18)
+badge.Position = UDim2.new(0.58, 0, 0.5, -9)
+badge.BackgroundColor3 = Color3.fromRGB(255, 138, 43)
+badge.BackgroundTransparency = 0.82
+badge.Text = "UNIVERSAL"
+badge.TextColor3 = Color3.fromRGB(255, 215, 175)
+badge.Font = Enum.Font.GothamBold
+badge.TextSize = 9
+badge.Parent = headerBar
+Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 5)
 
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 24, 0, 24)
-closeBtn.Position = UDim2.new(1, -30, 0, 7)
+closeBtn.Position = UDim2.new(1, -24, 0.5, -12)
 closeBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.BackgroundTransparency = 0.9
 closeBtn.Text = "×"
 closeBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 15
-closeBtn.Parent = mainFrame
+closeBtn.Parent = headerBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- Seção de Edição Rápida
-local editFrame = Instance.new("Frame")
-editFrame.Size = UDim2.new(1, -20, 0, 96)
-editFrame.Position = UDim2.new(0, 10, 0, 36)
-editFrame.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
-editFrame.BackgroundTransparency = 0.42
-editFrame.BorderSizePixel = 0
-editFrame.Parent = mainFrame
-Instance.new("UICorner", editFrame).CornerRadius = UDim.new(0, 9)
+-- Abas
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -20, 0, 26)
+tabBar.Position = UDim2.new(0, 10, 0, 38)
+tabBar.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+tabBar.BackgroundTransparency = 0.45
+tabBar.BorderSizePixel = 0
+tabBar.Parent = mainFrame
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 8)
 
-local function makeBox(parent, placeholder, xScale, yPos, wScale)
+local tabLayout = Instance.new("UIListLayout", tabBar)
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding = UDim.new(0, 4)
+
+local tabNames = { "Player", "Mundo", "Detalhes", "Editor" }
+local tabs = {}
+local pages = {}
+
+local contentArea = Instance.new("Frame")
+contentArea.Size = UDim2.new(1, -20, 1, -74)
+contentArea.Position = UDim2.new(0, 10, 0, 68)
+contentArea.BackgroundTransparency = 1
+contentArea.Parent = mainFrame
+
+local function makeLabel(parent, text, x, y, w, h, color, font, size)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(w or 1, x and -x or -8, 0, h or 18)
+	lbl.Position = UDim2.new(0, x or 4, 0, y)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.TextColor3 = color or Color3.fromRGB(220, 230, 245)
+	lbl.Font = font or Enum.Font.GothamMedium
+	lbl.TextSize = size or 10
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Parent = parent
+	return lbl
+end
+
+local function makeBtn(parent, text, xScale, yPos, wScale, h, bg)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(wScale, -4, 0, h or 26)
+	btn.Position = UDim2.new(xScale, 2, 0, yPos)
+	btn.BackgroundColor3 = bg or Color3.fromRGB(45, 55, 75)
+	btn.BackgroundTransparency = 0.15
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 10
+	btn.Parent = parent
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+	return btn
+end
+
+local function makeInput(parent, placeholder, defaultText, xScale, yPos, wScale)
 	local tb = Instance.new("TextBox")
-	tb.Size = UDim2.new(wScale, -4, 0, 22)
+	tb.Size = UDim2.new(wScale, -4, 0, 24)
 	tb.Position = UDim2.new(xScale, 2, 0, yPos)
-	tb.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
-	tb.Text = ""
+	tb.BackgroundColor3 = Color3.fromRGB(12, 15, 22)
+	tb.BackgroundTransparency = 0.2
 	tb.PlaceholderText = placeholder
+	tb.Text = tostring(defaultText or "")
 	tb.TextColor3 = Color3.fromRGB(240, 245, 255)
 	tb.PlaceholderColor3 = Color3.fromRGB(120, 135, 155)
 	tb.Font = Enum.Font.GothamMedium
@@ -82,207 +159,591 @@ local function makeBox(parent, placeholder, xScale, yPos, wScale)
 	return tb
 end
 
-local function makeBtn(parent, text, xScale, yPos, wScale, h, bg)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(wScale, -4, 0, h)
-	b.Position = UDim2.new(xScale, 2, 0, yPos)
-	b.BackgroundColor3 = bg
-	b.Text = text
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 10
-	b.Parent = parent
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-	return b
+for _, name in ipairs(tabNames) do
+	local page = Instance.new("Frame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.Visible = (name == "Player")
+	page.Parent = contentArea
+	pages[name] = page
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.25, -3, 1, -4)
+	btn.Position = UDim2.new(0, 0, 0, 2)
+	btn.BackgroundColor3 = (name == "Player") and Color3.fromRGB(255, 138, 43) or Color3.fromRGB(25, 30, 40)
+	btn.BackgroundTransparency = (name == "Player") and 0.2 or 0.4
+	btn.Text = name
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 10
+	btn.Parent = tabBar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	tabs[name] = btn
 end
 
-local propNameBox = makeBox(editFrame, "Propriedade (ex: WalkSpeed)", 0, 6, 0.45)
-local propValBox = makeBox(editFrame, "Novo valor", 0.45, 6, 0.30)
-local applyPropBtn = makeBtn(editFrame, "Aplicar", 0.75, 6, 0.25, 22, Color3.fromRGB(42, 165, 98))
+local function switchTab(name)
+	for n, p in pairs(pages) do
+		p.Visible = (n == name)
+		local active = (n == name)
+		tabs[n].BackgroundColor3 = active and Color3.fromRGB(255, 138, 43) or Color3.fromRGB(25, 30, 40)
+		tabs[n].BackgroundTransparency = active and 0.2 or 0.4
+	end
+end
 
-local quickSpeedBox = makeBox(editFrame, "WalkSpeed", 0, 34, 0.33)
-local quickJumpBox = makeBox(editFrame, "JumpPower", 0.33, 34, 0.33)
-local quickHipBox = makeBox(editFrame, "HipHeight", 0.66, 34, 0.34)
+for n, b in pairs(tabs) do
+	b.MouseButton1Click:Connect(function()
+		switchTab(n)
+	end)
+end
 
-local syncBtn = makeBtn(editFrame, "Carregar Atuais", 0, 62, 0.5, 26, Color3.fromRGB(58, 108, 198))
-local applyQuickBtn = makeBtn(editFrame, "Salvar Stats", 0.5, 62, 0.5, 26, Color3.fromRGB(220, 120, 35))
+-- Estado de inspeção e edição
+local inspectedInstance = player
+local noclipEnabled = false
+local worldEntries = {}
+local worldSummaryText = "Ainda não escaneado. Toque em 'Escanear Mundo'."
 
--- Lista de Todas as Propriedades
-local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, -20, 1, -142)
-scroll.Position = UDim2.new(0, 10, 0, 136)
-scroll.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
-scroll.BackgroundTransparency = 0.48
-scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 4
-scroll.CanvasSize = UDim2.new(0, 0, 0, 500)
-scroll.Parent = mainFrame
-Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 9)
+-- ================= ABA 1: PLAYER =================
+local playerTopActions = Instance.new("Frame")
+playerTopActions.Size = UDim2.new(1, 0, 0, 58)
+playerTopActions.Position = UDim2.new(0, 0, 0, 0)
+playerTopActions.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+playerTopActions.BackgroundTransparency = 0.42
+playerTopActions.BorderSizePixel = 0
+playerTopActions.Parent = pages["Player"]
+Instance.new("UICorner", playerTopActions).CornerRadius = UDim.new(0, 8)
 
-local propsLabel = Instance.new("TextLabel")
-propsLabel.Size = UDim2.new(1, -12, 0, 480)
-propsLabel.Position = UDim2.new(0, 6, 0, 5)
-propsLabel.BackgroundTransparency = 1
-propsLabel.Text = "Lendo propriedades..."
-propsLabel.TextColor3 = Color3.fromRGB(210, 225, 245)
-propsLabel.Font = Enum.Font.Code
-propsLabel.TextSize = 10
-propsLabel.TextWrapped = true
-propsLabel.TextXAlignment = Enum.TextXAlignment.Left
-propsLabel.TextYAlignment = Enum.TextYAlignment.Top
-propsLabel.Parent = scroll
+local noclipBtn = makeBtn(playerTopActions, "Noclip: OFF", 0, 4, 0.34, 22, Color3.fromRGB(55, 65, 85))
+local inspectPlayerBtn = makeBtn(playerTopActions, "Ver Player", 0.34, 4, 0.33, 22, Color3.fromRGB(58, 108, 198))
+local inspectHumBtn = makeBtn(playerTopActions, "Ver Humanoid", 0.67, 4, 0.33, 22, Color3.fromRGB(120, 80, 190))
 
-local playerPropNames = {
-	"Name", "DisplayName", "UserId", "AccountAge", "Team", "Neutral",
+local tpXInput = makeInput(playerTopActions, "X", "", 0, 30, 0.22)
+local tpYInput = makeInput(playerTopActions, "Y", "", 0.22, 30, 0.22)
+local tpZInput = makeInput(playerTopActions, "Z", "", 0.44, 30, 0.22)
+local grabCoordBtn = makeBtn(playerTopActions, "Pos", 0.66, 30, 0.16, 24, Color3.fromRGB(65, 95, 145))
+local tpCoordBtn = makeBtn(playerTopActions, "TP", 0.82, 30, 0.18, 24, Color3.fromRGB(42, 155, 95))
+
+local playerScroll = Instance.new("ScrollingFrame")
+playerScroll.Size = UDim2.new(1, 0, 1, -64)
+playerScroll.Position = UDim2.new(0, 0, 0, 64)
+playerScroll.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+playerScroll.BackgroundTransparency = 0.48
+playerScroll.BorderSizePixel = 0
+playerScroll.ScrollBarThickness = 4
+playerScroll.CanvasSize = UDim2.new(0, 0, 0, 400)
+playerScroll.Parent = pages["Player"]
+Instance.new("UICorner", playerScroll).CornerRadius = UDim.new(0, 8)
+
+local playerPropsLbl = Instance.new("TextLabel")
+playerPropsLbl.Size = UDim2.new(1, -12, 0, 390)
+playerPropsLbl.Position = UDim2.new(0, 6, 0, 5)
+playerPropsLbl.BackgroundTransparency = 1
+playerPropsLbl.Text = "Carregando propriedades do player..."
+playerPropsLbl.TextColor3 = Color3.fromRGB(210, 225, 245)
+playerPropsLbl.Font = Enum.Font.Code
+playerPropsLbl.TextSize = 10
+playerPropsLbl.TextWrapped = true
+playerPropsLbl.TextXAlignment = Enum.TextXAlignment.Left
+playerPropsLbl.TextYAlignment = Enum.TextYAlignment.Top
+playerPropsLbl.Parent = playerScroll
+
+-- ================= ABA 2: MUNDO =================
+local filterBox = makeInput(pages["Mundo"], "Filtrar nome/classe (ex: plot, remote, part)", "", 0, 0, 0.65)
+local scanWorldBtn = makeBtn(pages["Mundo"], "Escanear Tudo", 0.65, 0, 0.35, 24, Color3.fromRGB(58, 108, 198))
+
+local worldScroll = Instance.new("ScrollingFrame")
+worldScroll.Size = UDim2.new(1, 0, 1, -30)
+worldScroll.Position = UDim2.new(0, 0, 0, 30)
+worldScroll.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+worldScroll.BackgroundTransparency = 0.48
+worldScroll.BorderSizePixel = 0
+worldScroll.ScrollBarThickness = 4
+worldScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+worldScroll.Parent = pages["Mundo"]
+Instance.new("UICorner", worldScroll).CornerRadius = UDim.new(0, 8)
+
+local worldLayout = Instance.new("UIListLayout", worldScroll)
+worldLayout.Padding = UDim.new(0, 4)
+
+-- ================= ABA 3: DETALHES =================
+local detailScroll = Instance.new("ScrollingFrame")
+detailScroll.Size = UDim2.new(1, 0, 1, 0)
+detailScroll.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+detailScroll.BackgroundTransparency = 0.48
+detailScroll.BorderSizePixel = 0
+detailScroll.ScrollBarThickness = 4
+detailScroll.CanvasSize = UDim2.new(0, 0, 0, 500)
+detailScroll.Parent = pages["Detalhes"]
+Instance.new("UICorner", detailScroll).CornerRadius = UDim.new(0, 8)
+
+local detailLbl = Instance.new("TextLabel")
+detailLbl.Size = UDim2.new(1, -12, 0, 490)
+detailLbl.Position = UDim2.new(0, 6, 0, 5)
+detailLbl.BackgroundTransparency = 1
+detailLbl.Text = "Selecione um item na aba Mundo ou toque em 'Ver Player'/'Ver Humanoid'."
+detailLbl.TextColor3 = Color3.fromRGB(210, 225, 245)
+detailLbl.Font = Enum.Font.Code
+detailLbl.TextSize = 10
+detailLbl.TextWrapped = true
+detailLbl.TextXAlignment = Enum.TextXAlignment.Left
+detailLbl.TextYAlignment = Enum.TextYAlignment.Top
+detailLbl.Parent = detailScroll
+
+-- ================= ABA 4: EDITOR =================
+local editorCard = Instance.new("Frame")
+editorCard.Size = UDim2.new(1, 0, 1, 0)
+editorCard.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
+editorCard.BackgroundTransparency = 0.42
+editorCard.BorderSizePixel = 0
+editorCard.Parent = pages["Editor"]
+Instance.new("UICorner", editorCard).CornerRadius = UDim.new(0, 8)
+
+local editorTargetLbl = makeLabel(editorCard, "Alvo: Player (LocalPlayer)", 4, 6, 1, 18, Color3.fromRGB(255, 175, 95), Enum.Font.GothamBold, 10)
+local propKeyInput = makeInput(editorCard, "Nome da propriedade (ex: WalkSpeed, ClockTime)", "WalkSpeed", 0, 30, 1)
+local propValInput = makeInput(editorCard, "Valor (número, true/false, texto, x,y,z)", "", 0, 60, 1)
+
+local setPropBtn = makeBtn(editorCard, "Editar Propriedade", 0, 92, 0.5, 28, Color3.fromRGB(42, 165, 98))
+local setAttrBtn = makeBtn(editorCard, "Editar Atributo", 0.5, 92, 0.5, 28, Color3.fromRGB(58, 108, 198))
+
+local tpToTargetBtn = makeBtn(editorCard, "Teleportar p/ Alvo", 0, 126, 0.5, 28, Color3.fromRGB(130, 85, 195))
+local copyPathBtn = makeBtn(editorCard, "Copiar Caminho", 0.5, 126, 0.5, 28, Color3.fromRGB(70, 85, 110))
+
+local editorFeedbackLbl = makeLabel(editorCard, "Pronto para editar qualquer propriedade ou atributo.", 4, 162, 1, 36, Color3.fromRGB(185, 205, 230), Enum.Font.GothamMedium, 10)
+editorFeedbackLbl.TextWrapped = true
+
+-- Catálogo de propriedades testadas via pcall para descobrir dinamicamente o que existe no mundo/instância
+local probeProps = {
+	"Name", "ClassName", "DisplayName", "UserId", "AccountAge", "Team", "Neutral",
 	"RespawnLocation", "CameraMode", "CameraMinZoomDistance", "CameraMaxZoomDistance",
 	"DevCameraOcclusionMode", "DevComputerCameraMode", "DevTouchCameraMode",
-	"HealthDisplayDistance", "NameDisplayDistance", "Character"
-}
-
-local humanoidPropNames = {
+	"HealthDisplayDistance", "NameDisplayDistance",
 	"WalkSpeed", "JumpPower", "JumpHeight", "UseJumpPower", "HipHeight",
-	"Health", "MaxHealth", "AutoRotate", "PlatformStand", "Sit", "Jump"
+	"Health", "MaxHealth", "AutoRotate", "PlatformStand", "Sit", "Jump", "RigType",
+	"Position", "CFrame", "Size", "Anchored", "CanCollide", "CanTouch", "CanQuery",
+	"Transparency", "Material", "Color", "Reflectance", "Massless", "AssemblyLinearVelocity",
+	"ClockTime", "TimeOfDay", "Brightness", "ExposureCompensation", "GeographicLatitude",
+	"Ambient", "OutdoorAmbient", "FogStart", "FogEnd", "FogColor",
+	"Gravity", "StreamingEnabled", "DistributedGameTime", "Value"
 }
 
-local function safeRead(inst, prop)
-	if not inst then return "<nil>" end
-	local ok, val = pcall(function()
-		return inst[prop]
-	end)
-	if not ok then return "<erro/restrito>" end
-	if typeof(val) == "Instance" then
-		return val.Name .. " (" .. val.ClassName .. ")"
-	elseif typeof(val) == "EnumItem" then
-		return val.Name
-	elseif typeof(val) == "Vector3" then
-		return string.format("%.1f, %.1f, %.1f", val.X, val.Y, val.Z)
-	elseif typeof(val) == "CFrame" then
-		local p = val.Position
+local function formatVal(v)
+	local t = typeof(v)
+	if t == "Instance" then
+		return string.format("%s [%s]", v.Name, v.ClassName)
+	elseif t == "EnumItem" then
+		return v.Name
+	elseif t == "Vector3" then
+		return string.format("%.1f, %.1f, %.1f", v.X, v.Y, v.Z)
+	elseif t == "CFrame" then
+		local p = v.Position
 		return string.format("Pos(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
+	elseif t == "Color3" then
+		return string.format("RGB(%d, %d, %d)", math.round(v.R * 255), math.round(v.G * 255), math.round(v.B * 255))
 	end
-	return tostring(val)
+	return tostring(v)
 end
 
-local function parseValue(raw, currentVal)
-	if typeof(currentVal) == "number" then
-		return tonumber(raw)
-	elseif typeof(currentVal) == "boolean" then
-		local lower = string.lower(raw)
-		if lower == "true" or lower == "1" then return true end
-		if lower == "false" or lower == "0" then return false end
-		return nil
+local function collectAllProperties(inst)
+	local found = {}
+	if not inst then return found end
+
+	for _, prop in ipairs(probeProps) do
+		local ok, val = pcall(function()
+			return inst[prop]
+		end)
+		if ok then
+			table.insert(found, string.format("%s = %s", prop, formatVal(val)))
+		end
 	end
-	return raw
+
+	local okAttrs, attrs = pcall(function()
+		return inst:GetAttributes()
+	end)
+	if okAttrs and type(attrs) == "table" then
+		for k, v in pairs(attrs) do
+			table.insert(found, string.format("@%s = %s", tostring(k), formatVal(v)))
+		end
+	end
+
+	return found
 end
 
-local function setAnyProperty(propName, rawValue)
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local targets = { hum, char, player }
-
-	for _, obj in ipairs(targets) do
-		if obj then
-			local okRead, curVal = pcall(function()
-				return obj[propName]
-			end)
-			if okRead then
-				local parsed = parseValue(rawValue, curVal)
-				if parsed ~= nil then
-					local okWrite, err = pcall(function()
-						obj[propName] = parsed
-					end)
-					return okWrite, err or obj.Name
-				end
+local function parseInputValue(raw, existingVal)
+	local trimmed = string.match(raw or "", "^%s*(.-)%s*$") or ""
+	if existingVal ~= nil then
+		local t = typeof(existingVal)
+		if t == "number" then
+			return tonumber(trimmed)
+		elseif t == "boolean" then
+			local l = string.lower(trimmed)
+			if l == "true" or l == "1" then return true end
+			if l == "false" or l == "0" then return false end
+			return nil
+		elseif t == "Vector3" then
+			local x, y, z = string.match(trimmed, "^([%-?%d%.]+)[,%s]+([%-?%d%.]+)[,%s]+([%-?%d%.]+)$")
+			if x and y and z then
+				return Vector3.new(tonumber(x), tonumber(y), tonumber(z))
 			end
 		end
 	end
-	return false, "Propriedade não encontrada ou tipo inválido"
+
+	if string.lower(trimmed) == "true" then return true end
+	if string.lower(trimmed) == "false" then return false end
+	local num = tonumber(trimmed)
+	if num ~= nil then return num end
+
+	local x, y, z = string.match(trimmed, "^([%-?%d%.]+)[,%s]+([%-?%d%.]+)[,%s]+([%-?%d%.]+)$")
+	if x and y and z then
+		return Vector3.new(tonumber(x), tonumber(y), tonumber(z))
+	end
+
+	return trimmed
 end
 
-local function syncCurrentStats()
+local function setTarget(inst)
+	if not inst then return end
+	inspectedInstance = inst
+	editorTargetLbl.Text = string.format("Alvo: %s (%s)", inst.Name, inst.ClassName)
+
+	local childCount = 0
+	local descCount = 0
+	local remotes = {}
+	local attrsList = {}
+
+	pcall(function() childCount = #inst:GetChildren() end)
+	pcall(function() descCount = #inst:GetDescendants() end)
+	pcall(function()
+		for _, d in ipairs(inst:GetDescendants()) do
+			if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+				table.insert(remotes, d:GetFullName() .. " [" .. d.ClassName .. "]")
+			end
+		end
+	end)
+	pcall(function()
+		for k, v in pairs(inst:GetAttributes()) do
+			table.insert(attrsList, tostring(k) .. " = " .. formatVal(v))
+		end
+	end)
+
+	local posInfo = "--"
+	pcall(function()
+		if inst:IsA("BasePart") then
+			local p = inst.Position
+			posInfo = string.format("%.1f, %.1f, %.1f", p.X, p.Y, p.Z)
+		elseif inst:IsA("Model") then
+			local p = inst:GetPivot().Position
+			posInfo = string.format("%.1f, %.1f, %.1f", p.X, p.Y, p.Z)
+		end
+	end)
+
+	local fullPath = "--"
+	pcall(function() fullPath = inst:GetFullName() end)
+
+	local propsList = collectAllProperties(inst)
+
+	local lines = {
+		"Nome: " .. inst.Name,
+		"Classe: " .. inst.ClassName,
+		"Caminho: " .. fullPath,
+		"Posição: " .. posInfo,
+		string.format("Filhos: %d | Descendentes: %d", childCount, descCount),
+		"",
+		"[ PROPRIEDADES & ATRIBUTOS ]",
+	}
+	for _, item in ipairs(propsList) do
+		table.insert(lines, item)
+	end
+
+	if #remotes > 0 then
+		table.insert(lines, "\n[ REMOTES ENCONTRADOS ]")
+		for _, r in ipairs(remotes) do
+			table.insert(lines, r)
+		end
+	end
+
+	table.insert(lines, "\n[ RESUMO DO MUNDO ]")
+	table.insert(lines, worldSummaryText)
+
+	local out = table.concat(lines, "\n")
+	detailLbl.Text = out
+	local h = math.max(240, detailLbl.TextBounds.Y + 18)
+	detailLbl.Size = UDim2.new(1, -12, 0, h)
+	detailScroll.CanvasSize = UDim2.new(0, 0, 0, h)
+end
+
+local function scanWholeWorld()
+	for _, c in ipairs(worldScroll:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	worldEntries = {}
+
+	local query = string.lower(string.match(filterBox.Text or "", "^%s*(.-)%s*$") or "")
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local refPos = root and root.Position
+
+	local totalWorkspace = 0
+	local totalReplicated = 0
+	local totalLighting = 0
+	local totalRemotes = 0
+	local classCounts = {}
+
+	local function recordItem(obj, bucket)
+		local name = obj.Name
+		local cls = obj.ClassName
+		classCounts[cls] = (classCounts[cls] or 0) + 1
+		if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+			totalRemotes += 1
+		end
+
+		local matchFilter = (query == "")
+			or string.find(string.lower(name), query, 1, true) ~= nil
+			or string.find(string.lower(cls), query, 1, true) ~= nil
+
+		if matchFilter and #worldEntries < 60 then
+			local distStr = ""
+			local p = nil
+			pcall(function()
+				if obj:IsA("BasePart") then p = obj.Position
+				elseif obj:IsA("Model") then p = obj:GetPivot().Position end
+			end)
+			if p and refPos then
+				distStr = string.format(" [%.0fsu]", (p - refPos).Magnitude)
+			end
+			table.insert(worldEntries, {
+				inst = obj,
+				label = string.format("%s | %s (%s)%s", bucket, name, cls, distStr)
+			})
+		end
+	end
+
+	recordItem(workspace, "WS")
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		totalWorkspace += 1
+		recordItem(obj, "WS")
+	end
+
+	recordItem(ReplicatedStorage, "RS")
+	for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+		totalReplicated += 1
+		recordItem(obj, "RS")
+	end
+
+	recordItem(Lighting, "LT")
+	for _, obj in ipairs(Lighting:GetDescendants()) do
+		totalLighting += 1
+		recordItem(obj, "LT")
+	end
+
+	local topClasses = {}
+	for k, v in pairs(classCounts) do
+		table.insert(topClasses, { k = k, v = v })
+	end
+	table.sort(topClasses, function(a, b) return a.v > b.v end)
+
+	local topStr = {}
+	for i = 1, math.min(#topClasses, 8) do
+		table.insert(topStr, topClasses[i].k .. ":" .. topClasses[i].v)
+	end
+
+	worldSummaryText = string.format(
+		"Workspace: %d | ReplicatedStorage: %d | Lighting: %d | Remotes: %d\nClasses: %s",
+		totalWorkspace, totalReplicated, totalLighting, totalRemotes, table.concat(topStr, ", ")
+	)
+
+	for _, entry in ipairs(worldEntries) do
+		local b = makeBtn(worldScroll, entry.label, 0, 0, 1, 24, Color3.fromRGB(24, 29, 40))
+		b.MouseButton1Click:Connect(function()
+			setTarget(entry.inst)
+			switchTab("Detalhes")
+		end)
+	end
+
+	worldScroll.CanvasSize = UDim2.new(0, 0, 0, #worldEntries * 28)
+	editorFeedbackLbl.Text = string.format("Escaneado: %d itens listados | %d remotes.", #worldEntries, totalRemotes)
+end
+
+-- Ações Player e Editor
+noclipBtn.MouseButton1Click:Connect(function()
+	noclipEnabled = not noclipEnabled
+	noclipBtn.Text = noclipEnabled and "Noclip: ON" or "Noclip: OFF"
+	noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(205, 110, 40) or Color3.fromRGB(55, 65, 85)
+end)
+
+inspectPlayerBtn.MouseButton1Click:Connect(function()
+	setTarget(player)
+	switchTab("Detalhes")
+end)
+
+inspectHumBtn.MouseButton1Click:Connect(function()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
-		quickSpeedBox.Text = tostring(hum.WalkSpeed)
-		quickJumpBox.Text = tostring(hum.JumpPower)
-		quickHipBox.Text = tostring(hum.HipHeight)
+		setTarget(hum)
+		switchTab("Detalhes")
 	end
-end
-
-applyPropBtn.MouseButton1Click:Connect(function()
-	if propNameBox.Text == "" then return end
-	local ok, info = setAnyProperty(propNameBox.Text, propValBox.Text)
-	titleLabel.Text = ok and ("FoxScripts • OK: " .. propNameBox.Text) or ("FoxScripts • Falha: " .. tostring(info))
 end)
 
-syncBtn.MouseButton1Click:Connect(syncCurrentStats)
-
-applyQuickBtn.MouseButton1Click:Connect(function()
+grabCoordBtn.MouseButton1Click:Connect(function()
 	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then return end
-	local sp = tonumber(quickSpeedBox.Text)
-	local jp = tonumber(quickJumpBox.Text)
-	local hh = tonumber(quickHipBox.Text)
-	if sp then hum.WalkSpeed = sp end
-	if jp then
-		hum.UseJumpPower = true
-		hum.JumpPower = jp
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		tpXInput.Text = tostring(math.round(root.Position.X))
+		tpYInput.Text = tostring(math.round(root.Position.Y))
+		tpZInput.Text = tostring(math.round(root.Position.Z))
 	end
-	if hh then hum.HipHeight = hh end
-	titleLabel.Text = "FoxScripts • Stats Salvos"
 end)
 
-local elapsedAccum = 0
-local conn
-conn = RunService.Heartbeat:Connect(function(dt)
-	if not screenGui.Parent then
-		if conn then conn:Disconnect() end
+tpCoordBtn.MouseButton1Click:Connect(function()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local x, y, z = tonumber(tpXInput.Text), tonumber(tpYInput.Text), tonumber(tpZInput.Text)
+	if root and x and y and z then
+		root.CFrame = CFrame.new(x, y, z)
+	end
+end)
+
+setPropBtn.MouseButton1Click:Connect(function()
+	if not inspectedInstance then return end
+	local propName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
+	if propName == "" then return end
+
+	local okRead, curVal = pcall(function()
+		return inspectedInstance[propName]
+	end)
+	local parsed = parseInputValue(propValInput.Text, okRead and curVal or nil)
+	if parsed == nil then
+		editorFeedbackLbl.Text = "Valor inválido para '" .. propName .. "'."
 		return
 	end
-	elapsedAccum += dt
-	if elapsedAccum < 0.25 then return end
-	elapsedAccum = 0
+
+	local okWrite, err = pcall(function()
+		inspectedInstance[propName] = parsed
+	end)
+	if okWrite then
+		editorFeedbackLbl.Text = string.format("OK: %s.%s alterado!", inspectedInstance.Name, propName)
+		setTarget(inspectedInstance)
+	else
+		editorFeedbackLbl.Text = "Erro: " .. tostring(err)
+	end
+end)
+
+setAttrBtn.MouseButton1Click:Connect(function()
+	if not inspectedInstance then return end
+	local attrName = string.match(propKeyInput.Text or "", "^%s*(.-)%s*$") or ""
+	if attrName == "" then return end
+
+	local curAttr = inspectedInstance:GetAttribute(attrName)
+	local parsed = parseInputValue(propValInput.Text, curAttr)
+	if parsed == nil then
+		editorFeedbackLbl.Text = "Valor inválido para atributo '" .. attrName .. "'."
+		return
+	end
+
+	local ok, err = pcall(function()
+		inspectedInstance:SetAttribute(attrName, parsed)
+	end)
+	if ok then
+		editorFeedbackLbl.Text = string.format("Atributo @%s salvo em %s!", attrName, inspectedInstance.Name)
+		setTarget(inspectedInstance)
+	else
+		editorFeedbackLbl.Text = "Erro atributo: " .. tostring(err)
+	end
+end)
+
+tpToTargetBtn.MouseButton1Click:Connect(function()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root or not inspectedInstance then return end
+
+	local pos = nil
+	pcall(function()
+		if inspectedInstance:IsA("BasePart") then
+			pos = inspectedInstance.Position + Vector3.new(0, 3, 0)
+		elseif inspectedInstance:IsA("Model") then
+			pos = inspectedInstance:GetPivot().Position + Vector3.new(0, 3, 0)
+		end
+	end)
+	if pos then
+		root.CFrame = CFrame.new(pos)
+		editorFeedbackLbl.Text = "Teleportado para " .. inspectedInstance.Name
+	else
+		editorFeedbackLbl.Text = "Alvo sem posição física direta."
+	end
+end)
+
+copyPathBtn.MouseButton1Click:Connect(function()
+	if not inspectedInstance then return end
+	local path = inspectedInstance:GetFullName()
+	if setclipboard then
+		setclipboard(path)
+		editorFeedbackLbl.Text = "Copiado: " .. path
+	else
+		editorFeedbackLbl.Text = "Caminho: " .. path
+	end
+end)
+
+scanWorldBtn.MouseButton1Click:Connect(scanWholeWorld)
+
+-- Loop leve para Noclip e propriedades do Player
+local acc = 0
+local loopConn
+loopConn = RunService.Stepped:Connect(function(_, dt)
+	if not screenGui.Parent then
+		if loopConn then loopConn:Disconnect() end
+		return
+	end
 
 	local char = player.Character
+	if noclipEnabled and char then
+		for _, p in ipairs(char:GetDescendants()) do
+			if p:IsA("BasePart") then
+				p.CanCollide = false
+			end
+		end
+	end
+
+	acc += dt
+	if acc < 0.3 then return end
+	acc = 0
+
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 
-	local lines = { "[ PLAYER ]" }
-	for _, p in ipairs(playerPropNames) do
-		table.insert(lines, string.format("%s = %s", p, safeRead(player, p)))
+	local pLines = { "[ PLAYER ]" }
+	for _, prop in ipairs(collectAllProperties(player)) do
+		table.insert(pLines, prop)
 	end
 
-	table.insert(lines, "\n[ HUMANOID ]")
-	for _, p in ipairs(humanoidPropNames) do
-		table.insert(lines, string.format("%s = %s", p, safeRead(hum, p)))
-	end
+	table.insert(pLines, "\n[ HUMANOID ]")
 	if hum then
+		for _, prop in ipairs(collectAllProperties(hum)) do
+			table.insert(pLines, prop)
+		end
 		local okSt, st = pcall(function() return hum:GetState().Name end)
-		table.insert(lines, "State = " .. (okSt and st or "--"))
-	end
-
-	table.insert(lines, "\n[ ROOT / CHAR ]")
-	if root then
-		local pos = root.Position
-		local vel = root.AssemblyLinearVelocity
-		table.insert(lines, string.format("Position = %d, %d, %d", math.round(pos.X), math.round(pos.Y), math.round(pos.Z)))
-		table.insert(lines, string.format("Velocity = %.1f", vel.Magnitude))
-		table.insert(lines, string.format("Anchored = %s", tostring(root.Anchored)))
+		table.insert(pLines, "State = " .. (okSt and st or "--"))
 	else
-		table.insert(lines, "HumanoidRootPart = <nil>")
+		table.insert(pLines, "<sem humanoid>")
 	end
 
-	local full = table.concat(lines, "\n")
-	propsLabel.Text = full
-	local neededH = math.max(200, propsLabel.TextBounds.Y + 16)
-	propsLabel.Size = UDim2.new(1, -12, 0, neededH)
-	scroll.CanvasSize = UDim2.new(0, 0, 0, neededH)
+	table.insert(pLines, "\n[ ROOT ]")
+	if root then
+		for _, prop in ipairs(collectAllProperties(root)) do
+			table.insert(pLines, prop)
+		end
+	else
+		table.insert(pLines, "<sem root>")
+	end
+
+	local txt = table.concat(pLines, "\n")
+	playerPropsLbl.Text = txt
+	local h = math.max(220, playerPropsLbl.TextBounds.Y + 16)
+	playerPropsLbl.Size = UDim2.new(1, -12, 0, h)
+	playerScroll.CanvasSize = UDim2.new(0, 0, 0, h)
 end)
 
 closeBtn.MouseButton1Click:Connect(function()
-	if conn then conn:Disconnect() end
+	noclipEnabled = false
+	if loopConn then loopConn:Disconnect() end
 	screenGui:Destroy()
 end)
-
-task.defer(syncCurrentStats)
