@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local maxDistance = 5
@@ -31,8 +32,8 @@ screenGui.Parent = (gethui and gethui()) or CoreGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 278, 0, 174)
-mainFrame.Position = UDim2.new(0, 16, 0.45, -87)
+mainFrame.Size = UDim2.new(0, 278, 0, 194)
+mainFrame.Position = UDim2.new(0, 16, 0.45, -97)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
 mainFrame.BackgroundTransparency = 0.22
 mainFrame.BorderSizePixel = 0
@@ -97,9 +98,9 @@ closeBtn.TextSize = 15
 closeBtn.Parent = headerBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- Card de Status e Progresso
+-- Card de Status, Coordenadas e Progresso
 local statusBox = Instance.new("Frame")
-statusBox.Size = UDim2.new(1, -20, 0, 76)
+statusBox.Size = UDim2.new(1, -20, 0, 96)
 statusBox.Position = UDim2.new(0, 10, 0, 38)
 statusBox.BackgroundColor3 = Color3.fromRGB(9, 11, 16)
 statusBox.BackgroundTransparency = 0.42
@@ -113,7 +114,7 @@ boxStroke.Transparency = 0.9
 boxStroke.Thickness = 1
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -16, 0, 22)
+statusLabel.Size = UDim2.new(1, -16, 0, 20)
 statusLabel.Position = UDim2.new(0, 8, 0, 5)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Text = "Status: Aguardando ativação"
@@ -124,15 +125,28 @@ statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
 statusLabel.Parent = statusBox
 
+local posLabel = Instance.new("TextLabel")
+posLabel.Size = UDim2.new(1, -16, 0, 18)
+posLabel.Position = UDim2.new(0, 8, 0, 26)
+posLabel.BackgroundTransparency = 1
+posLabel.Text = "Posição: --"
+posLabel.TextColor3 = Color3.fromRGB(130, 205, 255)
+posLabel.Font = Enum.Font.GothamMedium
+posLabel.TextSize = 10
+posLabel.TextXAlignment = Enum.TextXAlignment.Left
+posLabel.TextTruncate = Enum.TextTruncate.AtEnd
+posLabel.Parent = statusBox
+
 local infoLabel = Instance.new("TextLabel")
 infoLabel.Size = UDim2.new(1, -16, 0, 18)
-infoLabel.Position = UDim2.new(0, 8, 0, 27)
+infoLabel.Position = UDim2.new(0, 8, 0, 45)
 infoLabel.BackgroundTransparency = 1
 infoLabel.Text = "Ciclos: 0  |  Alvo: --"
 infoLabel.TextColor3 = Color3.fromRGB(155, 170, 195)
 infoLabel.Font = Enum.Font.GothamMedium
 infoLabel.TextSize = 10
 infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+infoLabel.TextTruncate = Enum.TextTruncate.AtEnd
 infoLabel.Parent = statusBox
 
 local progressBg = Instance.new("Frame")
@@ -191,6 +205,23 @@ local function updateUI(statusText, color, progressRatio, fillColor)
 		setProgress(progressRatio, fillColor)
 	end
 end
+
+-- Atualização em tempo real da posição do personagem
+local posConn
+posConn = RunService.RenderStepped:Connect(function()
+	if not screenGui.Parent then
+		if posConn then posConn:Disconnect() end
+		return
+	end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		local p = root.Position
+		posLabel.Text = string.format("Posição: %d, %d, %d", math.round(p.X), math.round(p.Y), math.round(p.Z))
+	else
+		posLabel.Text = "Posição: --"
+	end
+end)
 
 local function waitSecondsInterruptible(seconds, labelPrefix, color, fillColor)
 	for remaining = seconds, 1, -1 do
@@ -282,6 +313,7 @@ end)
 
 closeBtn.MouseButton1Click:Connect(function()
 	isRunning = false
+	if posConn then posConn:Disconnect() end
 	screenGui:Destroy()
 end)
 
